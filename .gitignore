@@ -48,3 +48,13 @@ Thumbs.db
 *.mov
 *.wmv
 
+# Terraform / Packer
+infra/**/.terraform/
+*.tfstate
+*.tfstate.backup
+.terraform.lock.hcl
+infra/packer/packer-*.log
+infra/packer/*_ami_id.txt
+
+# Local env
+infra/.env
