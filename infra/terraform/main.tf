@@ -98,7 +98,9 @@ resource "aws_instance" "windows_builder" {
   disable_api_termination     = var.enable_termination_protection
   get_password_data           = true
 
-  user_data_base64 = base64encode(templatefile("${path.module}/userdata/windows-userdata.ps1", {}))
+  user_data_base64 = base64encode(templatefile("${path.module}/userdata/windows-userdata.ps1", {
+    admin_password = var.windows_admin_password
+  }))
 
   root_block_device {
     volume_size = var.root_volume_size_windows

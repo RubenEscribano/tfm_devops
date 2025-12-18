@@ -3,6 +3,11 @@ output "windows_public_ip" {
   value       = aws_instance.windows_builder.public_ip
 }
 
+output "windows_instance_id" {
+  description = "ID de la instancia Windows."
+  value       = aws_instance.windows_builder.id
+}
+
 ## Desactivado macOS
 # output "macos_public_ip" {
 #   description = "IP pública de la instancia macOS."

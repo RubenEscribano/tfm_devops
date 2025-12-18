@@ -87,7 +87,9 @@ source "amazon-ebs" "windows" {
   winrm_use_ssl               = true
   winrm_insecure              = true
   winrm_port                  = 5986
-  user_data_file              = "${path.root}/windows_user_data.ps1"
+  user_data                   = templatefile("windows_user_data.ps1", {
+    winrm_password = var.winrm_password
+  })
   ami_users                   = var.ami_users
 
   source_ami_filter {

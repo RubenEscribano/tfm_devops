@@ -15,6 +15,7 @@ TF_VARS = \
 	-var "mac_host_id=$(MAC_HOST_ID)" \
 	-var "key_name=$(KEY_NAME)" \
 	-var "windows_ami_id=$(WINDOWS_AMI_ID)" \
+	-var "windows_admin_password=$(WINRM_PASSWORD)" \
 	-var "macos_ami_id=$(MACOS_AMI_ID)" \
 	-var 'allowed_ssh_cidrs=$(ALLOWED_SSH_CIDRS)' \
 	-var 'allowed_rdp_cidrs=$(ALLOWED_RDP_CIDRS)'

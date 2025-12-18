@@ -76,6 +76,13 @@ variable "windows_ami_id" {
   type        = string
 }
 
+variable "windows_admin_password" {
+  description = "Password para la cuenta Administrator en Windows (se aplica en user_data)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "macos_ami_id" {
   description = "AMI de macOS generada con Packer."
   type        = string
