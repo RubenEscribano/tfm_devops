@@ -54,6 +54,16 @@ variable "volume_size" {
   default     = 200
 }
 
+variable "key_name" {
+  type        = string
+  description = "Key pair existente que se asociará a la instancia de build."
+}
+
+variable "private_key_path" {
+  type        = string
+  description = "Ruta a la clave privada del key pair."
+}
+
 source "amazon-ec2" "macos" {
   region                      = var.aws_region
   ami_name                    = "${var.ami_name_prefix}-{{timestamp}}"
@@ -64,6 +74,8 @@ source "amazon-ec2" "macos" {
   associate_public_ip_address = true
   communicator                = "ssh"
   ssh_username                = "ec2-user"
+  ssh_keypair_name            = var.key_name
+  ssh_private_key_file        = var.private_key_path
   host_id                     = var.host_id
   ami_users                   = var.ami_users
 

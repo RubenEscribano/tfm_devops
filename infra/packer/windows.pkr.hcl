@@ -55,6 +55,16 @@ variable "ami_users" {
   default     = []
 }
 
+variable "key_name" {
+  type        = string
+  description = "Key pair existente que se asociará a la instancia de build."
+}
+
+variable "private_key_path" {
+  type        = string
+  description = "Ruta a la clave privada del key pair (para acceso/diagnóstico si fuera necesario)."
+}
+
 variable "volume_size" {
   type        = number
   description = "Tamaño (GB) del disco raíz."
@@ -68,6 +78,8 @@ source "amazon-ebs" "windows" {
   instance_type               = var.instance_type
   subnet_id                   = var.subnet_id
   security_group_ids          = var.security_group_ids
+  ssh_keypair_name            = var.key_name
+  ssh_private_key_file        = var.private_key_path
   associate_public_ip_address = true
   communicator                = "winrm"
   winrm_username              = var.winrm_username

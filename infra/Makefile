@@ -50,6 +50,8 @@ packer-windows:
 		-var "aws_region=$(AWS_REGION)" \
 		-var "subnet_id=$(SUBNET_ID)" \
 		-var "winrm_password=$(WINRM_PASSWORD)" \
+		-var "key_name=$(KEY_NAME)" \
+		-var "private_key_path=$(PRIVATE_KEY_PATH)" \
 		-var 'security_group_ids=$(SG_WINRM)' \
 		-var 'ami_users=$(AMI_USERS)' \
 		$(PACKER_DIR)/windows.pkr.hcl
@@ -64,6 +66,8 @@ packer-macos:
 		-var "subnet_id=$(SUBNET_ID)" \
 		-var 'security_group_ids=$(SG_SSH)' \
 		-var "host_id=$(HOST_ID)" \
+		-var "key_name=$(KEY_NAME)" \
+		-var "private_key_path=$(PRIVATE_KEY_PATH)" \
 		-var 'ami_users=$(AMI_USERS)' \
 		$(PACKER_DIR)/macos.pkr.hcl
 	@MACOS_AMI_ID=$$(awk -F, '/artifact,0,id/ {print $$NF}' packer/packer-macos.log | awk -F: '{print $$2}' | tail -1); \
