@@ -20,6 +20,8 @@ $cert = New-SelfSignedCertificate -DnsName "terraform" -CertStoreLocation Cert:\
 Remove-Item -Path WSMan:\LocalHost\Listener\* -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -Path WSMan:\LocalHost\Listener\ -Transport HTTPS -Address * -CertificateThumbPrint $cert.Thumbprint -Force
 New-NetFirewallRule -DisplayName "WinRM HTTPS Terraform" -Direction Inbound -Protocol TCP -LocalPort 5986 -Action Allow -Profile Any
+Restart-Service winrm
+Restart-Service winrm
 
 # Establece la contraseña de Administrator si se ha pasado en variables de Terraform
 $adminPassword = "${admin_password}"
