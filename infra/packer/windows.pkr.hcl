@@ -121,9 +121,10 @@ build {
       "$ErrorActionPreference = 'Stop'",
       "if (-not (Get-Command choco.exe -ErrorAction SilentlyContinue)) { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12; Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1')) }",
       "choco upgrade -y chocolatey",
-      "choco install -y git python3 awscli pyinstaller",
+      "choco install -y git python3 awscli",
+      "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User')",
       "python -m pip install --upgrade pip",
-      "python -m pip install --upgrade build wheel"
+      "python -m pip install --upgrade build wheel pyinstaller"
     ]
   }
 }
