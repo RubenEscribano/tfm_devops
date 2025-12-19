@@ -95,8 +95,8 @@ resource "aws_instance" "windows_builder" {
   key_name               = var.key_name
   associate_public_ip_address = true
   iam_instance_profile        = var.iam_instance_profile
-  disable_api_termination     = var.enable_termination_protection
-  get_password_data           = true
+  disable_api_termination     = false
+  get_password_data           = false
 
   user_data_base64 = base64encode(templatefile("${path.module}/userdata/windows-userdata.ps1", {
     admin_password = var.windows_admin_password
