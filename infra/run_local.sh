@@ -90,25 +90,5 @@ make terraform-init
 make terraform-plan
 make terraform-apply
 
-# Recupera outputs de Terraform (IP e ID de la instancia Windows)
-TF_OUTPUT=$(terraform -chdir=terraform output -json || true)
-if [ -n "$TF_OUTPUT" ]; then
-  WIN_INSTANCE_ID=$(echo "$TF_OUTPUT" | jq -r '.windows_instance_id.value // empty')
-  WIN_PUBLIC_IP=$(echo "$TF_OUTPUT" | jq -r '.windows_public_ip.value // empty')
-  if [ -n "$WIN_INSTANCE_ID" ]; then
-    echo "Instancia Windows: $WIN_INSTANCE_ID (IP pública: $WIN_PUBLIC_IP)"
-    if aws ec2 get-password-data --instance-id "$WIN_INSTANCE_ID" --priv-launch-key "$PRIVATE_KEY_PATH" --region "$AWS_REGION" >/tmp/win_pwd.json 2>/dev/null; then
-      WIN_PWD=$(jq -r '.PasswordData // empty' /tmp/win_pwd.json)
-      if [ -n "$WIN_PWD" ]; then
-        echo "Password actual de Administrator (EC2Launch): $WIN_PWD"
-      else
-        echo "No se pudo obtener el password con get-password-data (puede que la instancia no lo haya generado aún)."
-      fi
-    else
-      echo "No se pudo ejecutar aws ec2 get-password-data (revisa credenciales/permisos)."
-    fi
-  fi
-fi
-
 echo "Despliegue completado. WINDOWS_AMI_ID=$WINDOWS_AMI_ID MACOS_AMI_ID=$MACOS_AMI_ID"
 echo "Para destruir: make terraform-destroy && make bootstrap-destroy"
