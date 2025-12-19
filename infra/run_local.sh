@@ -82,7 +82,7 @@ make packer-windows
 export WINDOWS_AMI_ID
 WINDOWS_AMI_ID="$(cat packer/windows_ami_id.txt)"
 ## Desactivar Mac
-#export MACOS_AMI_ID
+export MACOS_AMI_ID=""
 #MACOS_AMI_ID="$(cat packer/macos_ami_id.txt)"
 
 # 3) Terraform instancias finales
