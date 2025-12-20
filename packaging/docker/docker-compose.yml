@@ -1,0 +1,26 @@
+services:
+  terraform:
+    build:
+      context: .
+      dockerfile: terraform/Dockerfile
+    image: tfm/terraform:local
+    working_dir: /workspace
+    volumes:
+      - ../..:/workspace
+      - ~/.aws:/home/tfuser/.aws:ro
+    environment:
+      AWS_REGION: ${AWS_REGION:-eu-west-1}
+    entrypoint: ["terraform"]
+
+  packer:
+    build:
+      context: .
+      dockerfile: packer/Dockerfile
+    image: tfm/packer:local
+    working_dir: /workspace
+    volumes:
+      - ../..:/workspace
+      - ~/.aws:/home/packeruser/.aws:ro
+    environment:
+      AWS_REGION: ${AWS_REGION:-eu-west-1}
+    entrypoint: ["packer"]

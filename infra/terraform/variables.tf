@@ -48,25 +48,8 @@ variable "instance_type_macos" {
   default     = "mac1.metal"
 }
 
-variable "macos_availability_zone" {
-  description = "Zona de disponibilidad para el host dedicado de macOS."
-  type        = string
-}
-
-variable "mac_host_id" {
-  description = "Host dedicado macOS existente (si se deja null se creará uno nuevo)."
-  type        = string
-  default     = null
-}
-
 variable "root_volume_size_windows" {
   description = "Tamaño (GB) del volumen raíz Windows."
-  type        = number
-  default     = 200
-}
-
-variable "root_volume_size_macos" {
-  description = "Tamaño (GB) del volumen raíz macOS."
   type        = number
   default     = 200
 }
@@ -81,11 +64,6 @@ variable "windows_admin_password" {
   type        = string
   default     = ""
   sensitive   = true
-}
-
-variable "macos_ami_id" {
-  description = "AMI de macOS generada con Packer."
-  type        = string
 }
 
 variable "iam_instance_profile" {

@@ -54,7 +54,7 @@ resource "aws_security_group_rule" "windows_ssh" {
   description       = "SSH temporal (packer/soporte)"
 }
 
-resource "aws_security_group" "macos" {
+/* resource "aws_security_group" "macos" {
   name        = "${var.project}-macos"
   description = "Acceso SSH para la build de macOS"
   vpc_id      = var.vpc_id
@@ -85,7 +85,7 @@ resource "aws_ec2_host" "mac_host" {
   availability_zone   = var.macos_availability_zone
   auto_placement      = "on"
   tags                = merge(local.common_tags, { Name = "${var.project}-mac-host" })
-}
+} */
 
 resource "aws_instance" "windows_builder" {
   ami                    = var.windows_ami_id

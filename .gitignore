@@ -58,3 +58,10 @@ infra/packer/*_ami_id.txt
 
 # Local env
 infra/.env
+
+# Local key staging
+packaging/docker/.tmpkeys/
+packaging/docker/.tmp*
+packaging/docker/.packer_plugins/
+packaging/docker/bootstrap.auto.tfvars.tmp
+**/.terraform.lock.hcl
