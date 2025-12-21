@@ -16,14 +16,15 @@ pipeline {
   }
 
   stages {
-    stage('Arrancar contenedores (packer/terraform)') {
+    stage('Verificar contenedores packer/terraform') {
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
           sh '''
             set -euo pipefail
-            docker compose -f infra/containers/docker-compose.tools.yml up -d packer terraform
+            docker ps --format '{{.Names}}' | grep -qw tfm-packer || { echo "tfm-packer no está en ejecución"; exit 1; }
+            docker ps --format '{{.Names}}' | grep -qw tfm-terraform || { echo "tfm-terraform no está en ejecución"; exit 1; }
           '''
         }
       }

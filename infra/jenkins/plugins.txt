@@ -2,6 +2,10 @@ configuration-as-code
 workflow-aggregator
 git
 job-dsl
+ansicolor
+timestamper
+credentials-binding
+aws-credentials
 locale
 dark-theme
 pipeline-stage-view

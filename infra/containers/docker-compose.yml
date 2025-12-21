@@ -7,6 +7,8 @@ services:
       dockerfile: Dockerfile.packer
     container_name: tfm-packer
     working_dir: /workspace/infra
+    entrypoint: ["/bin/sh","-c"]
+    command: ["tail -f /dev/null"]
     environment:
       - AWS_ACCESS_KEY_ID
       - AWS_SECRET_ACCESS_KEY
@@ -25,6 +27,8 @@ services:
       dockerfile: Dockerfile.terraform
     container_name: tfm-terraform
     working_dir: /workspace/infra
+    entrypoint: ["/bin/sh","-c"]
+    command: ["tail -f /dev/null"]
     environment:
       - AWS_ACCESS_KEY_ID
       - AWS_SECRET_ACCESS_KEY
@@ -51,6 +55,7 @@ services:
       - JENKINS_ADMIN_PASSWORD=${JENKINS_ADMIN_PASSWORD:-admin}
     volumes:
       - ../..:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
       - jenkins_home:/var/jenkins_home
 
 volumes:
