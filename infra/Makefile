@@ -47,7 +47,7 @@ bootstrap-destroy:
 packer-windows:
 	@[ -n "$(WINRM_PASSWORD)" ] || (echo "WINRM_PASSWORD requerido"; exit 1)
 	mkdir -p packer
-	PACKER_LOG_PATH=packer/packer-windows.log PACKER_WINRM_PASSWORD="$(WINRM_PASSWORD)" packer build -machine-readable \
+	PACKER_LOG=1 PACKER_LOG_PATH=packer/packer-windows.log PACKER_WINRM_PASSWORD="$(WINRM_PASSWORD)" packer build -machine-readable \
 		-var "aws_region=$(AWS_REGION)" \
 		-var "subnet_id=$(SUBNET_ID)" \
 		-var "winrm_password=$(WINRM_PASSWORD)" \
@@ -56,13 +56,14 @@ packer-windows:
 		-var 'security_group_ids=$(SG_WINRM)' \
 		-var 'ami_users=$(AMI_USERS)' \
 		$(PACKER_DIR)/windows.pkr.hcl
+	@[ -f packer/packer-windows.log ] || (echo "No se generó packer/packer-windows.log; revisa el fallo de Packer" && exit 1)
 	@WINDOWS_AMI_ID=$$(awk -F, '/artifact,0,id/ {print $$NF}' packer/packer-windows.log | awk -F: '{print $$2}' | tail -1); \
 		echo $$WINDOWS_AMI_ID > packer/windows_ami_id.txt; \
 		echo "WINDOWS_AMI_ID=$$WINDOWS_AMI_ID"
 
 packer-macos:
 	mkdir -p packer
-	PACKER_LOG_PATH=packer/packer-macos.log packer build -machine-readable \
+	PACKER_LOG=1 PACKER_LOG_PATH=packer/packer-macos.log packer build -machine-readable \
 		-var "aws_region=$(AWS_REGION)" \
 		-var "subnet_id=$(SUBNET_ID)" \
 		-var 'security_group_ids=$(SG_SSH)' \
@@ -71,6 +72,7 @@ packer-macos:
 		-var "private_key_path=$(PRIVATE_KEY_PATH)" \
 		-var 'ami_users=$(AMI_USERS)' \
 		$(PACKER_DIR)/macos.pkr.hcl
+	@[ -f packer/packer-macos.log ] || (echo "No se generó packer/packer-macos.log; revisa el fallo de Packer" && exit 1)
 	@MACOS_AMI_ID=$$(awk -F, '/artifact,0,id/ {print $$NF}' packer/packer-macos.log | awk -F: '{print $$2}' | tail -1); \
 		echo $$MACOS_AMI_ID > packer/macos_ami_id.txt; \
 		echo "MACOS_AMI_ID=$$MACOS_AMI_ID"

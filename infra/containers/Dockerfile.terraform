@@ -1,0 +1,17 @@
+FROM hashicorp/terraform:1.6
+
+# Herramientas adicionales para ejecutar el flujo de Makefile/terraform
+RUN apk add --no-cache \
+    bash \
+    curl \
+    git \
+    jq \
+    make \
+    openssh-client \
+    python3 \
+    py3-pip \
+    unzip \
+    zip \
+    aws-cli
+
+WORKDIR /workspace
