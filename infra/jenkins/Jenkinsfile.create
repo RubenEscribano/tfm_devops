@@ -1,0 +1,58 @@
+pipeline {
+  agent any
+  options {
+    timestamps()
+    ansiColor('xterm')
+  }
+
+  parameters {
+    string(name: 'AWS_REGION', defaultValue: 'eu-west-1', description: 'Región AWS')
+    string(name: 'MACOS_AZ', defaultValue: 'eu-west-1a', description: 'AZ para host mac')
+    string(name: 'AMI_USERS', defaultValue: '["123456789012"]', description: 'Cuentas con permiso de uso de las AMIs')
+    booleanParam(name: 'APPLY', defaultValue: false, description: 'Aplicar Terraform automáticamente')
+    booleanParam(name: 'DESTROY_AT_END', defaultValue: false, description: 'Destruir infraestructura al final')
+  }
+
+  environment {
+    AWS_REGION = "${params.AWS_REGION}"
+  }
+
+  stages {
+    stage('Arrancar contenedores (packer/terraform)') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+          string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
+        ]) {
+          sh '''
+            set -euo pipefail
+            docker compose -f infra/containers/docker-compose.tools.yml up -d packer terraform
+          '''
+        }
+      }
+    }
+
+    stage('Bootstrap + Packer + Terraform') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+          string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
+        ]) {
+          sh '''
+            set -euo pipefail
+            cd infra
+            # Exporta variables del .env si existe
+            if [ -f .env ]; then set -a && source .env && set +a; fi
+            # Bootstrap
+            docker compose -f containers/docker-compose.tools.yml exec terraform sh -c "cd /workspace/infra && make bootstrap-init && make bootstrap-apply"
+            # Packer Windows
+            docker compose -f containers/docker-compose.tools.yml exec packer sh -c "cd /workspace/infra && packer init packer/windows.pkr.hcl && make packer-windows"
+            WINDOWS_AMI_ID=$(cat packer/windows_ami_id.txt)
+            # Terraform apply
+            docker compose -f containers/docker-compose.tools.yml exec terraform sh -c "cd /workspace/infra && make terraform-init && make terraform-apply"
+          '''
+        }
+      }
+    }
+  }
+}
