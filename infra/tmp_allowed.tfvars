@@ -1,2 +1,2 @@
-allowed_ssh_cidrs = []
-allowed_rdp_cidrs = []
+allowed_ssh_cidrs = ["91.126.233.117/32"]
+allowed_rdp_cidrs = ["91.126.233.117/32"]

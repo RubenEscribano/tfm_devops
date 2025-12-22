@@ -34,55 +34,24 @@ pipeline {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
-          sh '''
-            set -euo pipefail
-            set -x
-            cd /workspace/infra
-            if [ -f .env ]; then set -a && source .env && set +a; fi
-            COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
-            ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}"
-            ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}"
-            VPC_ID="${VPC_ID:-}"
-            PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}"
-            KEY_NAME="${KEY_NAME:-}"
-            WINDOWS_AMI_ID="${WINDOWS_AMI_ID:-}"
+          sh(label: 'Destroy Terraform', script: '''#!/bin/sh
+set -e
+set -x
+cd /workspace/infra
+if [ -f .env ]; then set -a && . ./.env && set +a; fi
+COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
+PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}"
 
-            fmt_cidrs() {
-              val="$1"
-              val="${val#[}"
-              val="${val%]}"
-              out=""
-              IFS=',' read -ra parts <<< "$val"
-              for p in "${parts[@]}"; do
-                p="${p//\"/}"
-                p="${p//\'/}"
-                p="${p// /}"
-                [ -z "$p" ] && continue
-                out="${out}\"${p}\","
-              done
-              out="${out%,}"
-              [ -n "$out" ] && echo "[${out}]" || echo "[]"
-            }
-
-            cat > /workspace/infra/tmp_allowed.tfvars <<EOF
-allowed_ssh_cidrs = $(fmt_cidrs "$ALLOWED_SSH_CIDRS")
-allowed_rdp_cidrs = $(fmt_cidrs "$ALLOWED_RDP_CIDRS")
-EOF
-
-            # Destroy módulo principal
-            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "
-              set -euo pipefail
-              cd /workspace/infra
-              terraform -chdir=terraform init
-              terraform -chdir=terraform destroy -auto-approve \
-                -var \"region=${AWS_REGION}\" \
-                -var \"vpc_id=${VPC_ID}\" \
-                -var \"public_subnet_id=${PUBLIC_SUBNET_ID}\" \
-                -var \"key_name=${KEY_NAME}\" \
-                -var \"windows_ami_id=${WINDOWS_AMI_ID}\" \
-                -var-file=/workspace/infra/tmp_allowed.tfvars
-            "
-          '''
+docker compose -f "$COMPOSE_FILE" exec \
+  -e AWS_REGION="${AWS_REGION}" \
+  -e VPC_ID="${VPC_ID}" \
+  -e PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID}" \
+  -e KEY_NAME="${KEY_NAME}" \
+  -e WINDOWS_AMI_ID="${WINDOWS_AMI_ID}" \
+  -e ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}" \
+  -e ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}" \
+  terraform sh /workspace/infra/jenkins/scripts/destroy_terraform.sh
+''')
         }
       }
     }
@@ -92,17 +61,16 @@ EOF
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
-          sh '''
-            set -euo pipefail
-            set -x
-            cd /workspace/infra
-            if [ -f .env ]; then set -a && source .env && set +a; fi
-            COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
-            if [ -f packer/windows_ami_id.txt ]; then
-              AMI_ID=$(cat packer/windows_ami_id.txt)
-              docker compose -f "$COMPOSE_FILE" exec terraform sh -c "aws ec2 deregister-image --image-id $AMI_ID --region $AWS_REGION || true; snaps=$(aws ec2 describe-images --image-ids $AMI_ID --region $AWS_REGION --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text 2>/dev/null || true); for s in $snaps; do [ "$s\" = \"None\" ] && continue; aws ec2 delete-snapshot --snapshot-id $s --region $AWS_REGION || true; done"
-            fi
-          '''
+          sh(label: 'Cleanup AMIs', script: '''#!/bin/sh
+set -e
+set -x
+cd /workspace/infra
+if [ -f .env ]; then set -a && . ./.env && set +a; fi
+COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
+docker compose -f "$COMPOSE_FILE" exec \
+  -e AWS_REGION="${AWS_REGION}" \
+  terraform sh /workspace/infra/jenkins/scripts/cleanup_amis.sh
+''')
         }
       }
     }
@@ -112,52 +80,23 @@ EOF
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
-          sh '''
-            set -euo pipefail
-            set -x
-            cd /workspace/infra
-            if [ -f .env ]; then set -a && source .env && set +a; fi
-            COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
-            ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}"
-            ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}"
-            KEY_NAME="${KEY_NAME:-}"
-            PUBLIC_KEY_PATH="${PUBLIC_KEY_PATH:-}"
+          sh(label: 'Destroy Bootstrap', script: '''#!/bin/sh
+set -e
+set -x
+cd /workspace/infra
+if [ -f .env ]; then set -a && . ./.env && set +a; fi
+COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
 
-            fmt_cidrs() {
-              val="$1"
-              val="${val#[}"
-              val="${val%]}"
-              out=""
-              IFS=',' read -ra parts <<< "$val"
-              for p in "${parts[@]}"; do
-                p="${p//\"/}"
-                p="${p//\'/}"
-                p="${p// /}"
-                [ -z "$p" ] && continue
-                out="${out}\"${p}\","
-              done
-              out="${out%,}"
-              [ -n "$out" ] && echo "[${out}]" || echo "[]"
-            }
-
-            cat > /workspace/infra/tmp_allowed.tfvars <<EOF
-allowed_ssh_cidrs = $(fmt_cidrs "$ALLOWED_SSH_CIDRS")
-allowed_rdp_cidrs = $(fmt_cidrs "$ALLOWED_RDP_CIDRS")
-EOF
-
-            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "
-              set -euo pipefail
-              cd /workspace/infra
-              terraform -chdir=bootstrap init
-              terraform -chdir=bootstrap destroy -auto-approve \
-                -var \"region=${AWS_REGION}\" \
-                -var \"vpc_cidr=${BOOTSTRAP_VPC_CIDR}\" \
-                -var \"public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}\" \
-                -var \"key_name=${KEY_NAME}\" \
-                -var \"public_key_path=${PUBLIC_KEY_PATH}\" \
-                -var-file=/workspace/infra/tmp_allowed.tfvars
-            "
-          '''
+docker compose -f "$COMPOSE_FILE" exec \
+  -e AWS_REGION="${AWS_REGION}" \
+  -e BOOTSTRAP_VPC_CIDR="${BOOTSTRAP_VPC_CIDR}" \
+  -e BOOTSTRAP_PUBLIC_SUBNET_CIDR="${BOOTSTRAP_PUBLIC_SUBNET_CIDR}" \
+  -e KEY_NAME="${KEY_NAME}" \
+  -e PUBLIC_KEY_PATH="${PUBLIC_KEY_PATH}" \
+  -e ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}" \
+  -e ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}" \
+  terraform sh /workspace/infra/jenkins/scripts/destroy_bootstrap.sh
+''')
         }
       }
     }
