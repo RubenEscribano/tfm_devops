@@ -86,6 +86,37 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
         ]) {
           script {
             def rootDir = '/workspace/infra'
+            def composeFile = "${rootDir}/containers/docker-compose.yml"
+            // Reutiliza AMI previa si existe y está disponible
+            def existingAmi = ''
+            if (fileExists("${rootDir}/packer/windows_ami_id.txt")) {
+              existingAmi = sh(script: "cd ${rootDir} && cat packer/windows_ami_id.txt", returnStdout: true).trim()
+            }
+            if (existingAmi) {
+              def state = sh(
+                script: """cd ${rootDir} && docker compose -f ${composeFile} exec -T terraform sh -c "aws ec2 describe-images --image-ids ${existingAmi} --region ${AWS_REGION} --query 'Images[0].State' --output text 2>/dev/null || true" """,
+                returnStdout: true
+              ).trim()
+              if (state == 'available') {
+                env.WINDOWS_AMI_ID = existingAmi
+                echo "Reutilizando AMI existente ${existingAmi}"
+                return
+              } else {
+                echo "AMI previa ${existingAmi} no disponible (estado='${state}'), se reconstruye"
+              }
+            }
+
+            // Busca la última AMI disponible por prefijo de nombre antes de reconstruir
+            def latestAmi = sh(
+              script: """cd ${rootDir} && docker compose -f ${composeFile} exec -T terraform sh -c "aws ec2 describe-images --owners self --filters 'Name=name,Values=python-windows-builder-*' 'Name=state,Values=available' --region ${AWS_REGION} --query 'Images|sort_by(@,&CreationDate)[-1].ImageId' --output text" """,
+              returnStdout: true
+            ).trim()
+            if (latestAmi && latestAmi != 'None') {
+              env.WINDOWS_AMI_ID = latestAmi
+              echo "Reutilizando AMI disponible más reciente ${latestAmi}"
+              return
+            }
+
             writeFile file: "${rootDir}/tmp_packer_win.pkrvars.hcl",
               text: """security_group_ids = ${env.SG_WINRM ?: "[]"}
 ami_users         = ${env.AMI_USERS ?: "[]"}
