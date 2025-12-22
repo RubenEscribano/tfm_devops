@@ -1,0 +1,104 @@
+pipeline {
+  agent any
+  options {
+    timestamps()
+    ansiColor('xterm')
+  }
+
+  parameters {
+    string(name: 'AWS_REGION', defaultValue: 'eu-west-1', description: 'Región AWS')
+    string(name: 'AMI_USERS', defaultValue: '["123456789012"]', description: 'Cuentas con permiso de uso de las AMIs')
+  }
+
+  environment {
+    AWS_REGION = "${params.AWS_REGION}"
+  }
+
+  stages {
+    stage('Verificar contenedores packer/terraform') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+        ]) {
+          sh '''
+            set -euo pipefail
+            docker ps --format '{{.Names}}' | grep -qw tfm-packer || { echo "tfm-packer no está en ejecución"; exit 1; }
+            docker ps --format '{{.Names}}' | grep -qw tfm-terraform || { echo "tfm-terraform no está en ejecución"; exit 1; }
+          '''
+        }
+      }
+    }
+
+    stage('Destroy Terraform') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+        ]) {
+          sh(label: 'Destroy Terraform', script: '''#!/bin/sh
+set -e
+set -x
+cd /workspace/infra
+if [ -f .env ]; then set -a && . ./.env && set +a; fi
+COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
+PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}"
+
+docker compose -f "$COMPOSE_FILE" exec \
+  -e AWS_REGION="${AWS_REGION}" \
+  -e VPC_ID="${VPC_ID}" \
+  -e PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID}" \
+  -e KEY_NAME="${KEY_NAME}" \
+  -e WINDOWS_AMI_ID="${WINDOWS_AMI_ID}" \
+  -e ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}" \
+  -e ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}" \
+  terraform sh /workspace/infra/jenkins/scripts/destroy_terraform.sh
+''')
+        }
+      }
+    }
+
+    stage('Cleanup AMIs') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+        ]) {
+          sh(label: 'Cleanup AMIs', script: '''#!/bin/sh
+set -e
+set -x
+cd /workspace/infra
+if [ -f .env ]; then set -a && . ./.env && set +a; fi
+COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
+docker compose -f "$COMPOSE_FILE" exec \
+  -e AWS_REGION="${AWS_REGION}" \
+  terraform sh /workspace/infra/jenkins/scripts/cleanup_amis.sh
+''')
+        }
+      }
+    }
+
+    stage('Destroy Bootstrap') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+        ]) {
+          sh(label: 'Destroy Bootstrap', script: '''#!/bin/sh
+set -e
+set -x
+cd /workspace/infra
+if [ -f .env ]; then set -a && . ./.env && set +a; fi
+COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
+
+docker compose -f "$COMPOSE_FILE" exec \
+  -e AWS_REGION="${AWS_REGION}" \
+  -e BOOTSTRAP_VPC_CIDR="${BOOTSTRAP_VPC_CIDR}" \
+  -e BOOTSTRAP_PUBLIC_SUBNET_CIDR="${BOOTSTRAP_PUBLIC_SUBNET_CIDR}" \
+  -e KEY_NAME="${KEY_NAME}" \
+  -e PUBLIC_KEY_PATH="${PUBLIC_KEY_PATH}" \
+  -e ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}" \
+  -e ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}" \
+  terraform sh /workspace/infra/jenkins/scripts/destroy_bootstrap.sh
+''')
+        }
+      }
+    }
+  }
+}

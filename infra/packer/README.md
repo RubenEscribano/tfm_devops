@@ -36,9 +36,4 @@ packer build \
 ```
 
 Las AMIs resultantes se referencian luego en Terraform mediante `windows_ami_id` y `macos_ami_id`.
-
-También puedes usar los atajos del `Makefile` en `infra/`:
-```bash
-make packer-windows
-make packer-macos
-```
+El flujo estándar se ejecuta desde el pipeline de Jenkins; no hay Makefile local.

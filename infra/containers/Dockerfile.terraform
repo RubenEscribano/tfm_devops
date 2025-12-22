@@ -1,6 +1,6 @@
 FROM hashicorp/terraform:1.6
 
-# Herramientas adicionales para ejecutar el flujo de Makefile/terraform
+# Herramientas adicionales para ejecutar el flujo de terraform (usado desde Jenkins)
 RUN apk add --no-cache \
     bash \
     curl \

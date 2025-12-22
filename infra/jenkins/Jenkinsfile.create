@@ -1,0 +1,194 @@
+pipeline {
+  agent any
+  options {
+    timestamps()
+    ansiColor('xterm')
+  }
+
+  parameters {
+    string(name: 'AWS_REGION', defaultValue: 'eu-west-1', description: 'Región AWS')
+    string(name: 'AMI_USERS', defaultValue: '["123456789012"]', description: 'Cuentas con permiso de uso de las AMIs')
+    booleanParam(name: 'APPLY', defaultValue: false, description: 'Aplicar Terraform automáticamente')
+    booleanParam(name: 'DESTROY_AT_END', defaultValue: false, description: 'Destruir infraestructura al final')
+  }
+
+  environment {
+    AWS_REGION = "${params.AWS_REGION}"
+  }
+
+  stages {
+    stage('Verificar contenedores packer/terraform') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+          string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
+        ]) {
+          sh '''
+            set -euo pipefail
+            docker ps --format '{{.Names}}' | grep -qw tfm-packer || { echo "tfm-packer no está en ejecución"; exit 1; }
+            docker ps --format '{{.Names}}' | grep -qw tfm-terraform || { echo "tfm-terraform no está en ejecución"; exit 1; }
+          '''
+        }
+      }
+    }
+
+    stage('Bootstrap') {
+      steps {
+        withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+          script {
+            def rootDir = '/workspace/infra'
+            def composeDir = "${rootDir}/containers"
+            def normCidrs = { val ->
+              if (!val?.trim()) { return "[]" }
+              def clean = val.replaceAll(/[\\[\\]\"]/, "")
+              return "[\"${clean}\"]"
+            }
+            // Prepara tfvars en el workspace (evita problemas de comillas en exec)
+            writeFile file: "${rootDir}/tmp_allowed.tfvars",
+              text: """allowed_ssh_cidrs = ${normCidrs(env.ALLOWED_SSH_CIDRS)}
+allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
+"""
+            sh '''
+              set -euo pipefail
+              cd /workspace/infra
+              if [ -f .env ]; then set -a && . ./.env && set +a; fi
+              cd containers
+              docker compose exec terraform sh -c "
+                set -euo pipefail
+                cd /workspace/infra
+                terraform -chdir=bootstrap init
+                terraform -chdir=bootstrap apply -auto-approve \
+                  -var \"region=${AWS_REGION}\" \
+                  -var \"vpc_cidr=${BOOTSTRAP_VPC_CIDR}\" \
+                  -var \"public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}\" \
+                  -var \"key_name=${KEY_NAME}\" \
+                  -var \"public_key_path=${PUBLIC_KEY_PATH}\" \
+                  -var-file=/workspace/infra/tmp_allowed.tfvars
+              "
+              docker compose exec terraform sh -c "cd /workspace/infra/bootstrap && terraform output -json" > ../bootstrap_out.json
+            '''
+            def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/bootstrap_out.json"))
+            env.VPC_ID = tfOut.vpc_id?.value ?: ''
+            env.PUBLIC_SUBNET_ID = tfOut.public_subnet_id?.value ?: ''
+            env.SG_WINRM_ID = tfOut.security_group_packer_windows?.value ?: ''
+            env.KEY_NAME = tfOut.key_name?.value ?: ''
+            env.SUBNET_ID = env.PUBLIC_SUBNET_ID
+          }
+        }
+      }
+    }
+
+    stage('Packer Windows') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+          string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
+        ]) {
+          script {
+            def rootDir = '/workspace/infra'
+            def composeFile = "${rootDir}/containers/docker-compose.yml"
+            // Reutiliza AMI previa si existe y está disponible
+            def existingAmi = ''
+            if (fileExists("${rootDir}/packer/windows_ami_id.txt")) {
+              existingAmi = sh(script: "cd ${rootDir} && cat packer/windows_ami_id.txt", returnStdout: true).trim()
+            }
+            if (existingAmi) {
+              def state = sh(
+                script: """cd ${rootDir} && docker compose -f ${composeFile} exec -T terraform sh -c "aws ec2 describe-images --image-ids ${existingAmi} --region ${AWS_REGION} --query 'Images[0].State' --output text 2>/dev/null || true" """,
+                returnStdout: true
+              ).trim()
+              if (state == 'available') {
+                env.WINDOWS_AMI_ID = existingAmi
+                echo "Reutilizando AMI existente ${existingAmi}"
+                return
+              } else {
+                echo "AMI previa ${existingAmi} no disponible (estado='${state}'), se reconstruye"
+              }
+            }
+
+            // Busca la última AMI disponible por prefijo de nombre antes de reconstruir
+            def latestAmi = sh(
+              script: """cd ${rootDir} && docker compose -f ${composeFile} exec -T terraform sh -c "aws ec2 describe-images --owners self --filters 'Name=name,Values=python-windows-builder-*' 'Name=state,Values=available' --region ${AWS_REGION} --query 'Images|sort_by(@,&CreationDate)[-1].ImageId' --output text" """,
+              returnStdout: true
+            ).trim()
+            if (latestAmi && latestAmi != 'None') {
+              env.WINDOWS_AMI_ID = latestAmi
+              echo "Reutilizando AMI disponible más reciente ${latestAmi}"
+              return
+            }
+
+            writeFile file: "${rootDir}/tmp_packer_win.pkrvars.hcl",
+              text: """security_group_ids = ${env.SG_WINRM ?: "[]"}
+ami_users         = ${env.AMI_USERS ?: "[]"}
+"""
+            sh '''
+              set -euo pipefail
+              cd /workspace/infra
+              if [ -f .env ]; then set -a && . ./.env && set +a; fi
+              cd containers
+              docker compose exec packer sh -c "
+                set -euo pipefail
+                cd /workspace/infra
+                packer init packer/windows.pkr.hcl
+                mkdir -p packer
+                PACKER_LOG=1 PACKER_LOG_PATH=packer/packer-windows.log PACKER_WINRM_PASSWORD='${WINRM_PASSWORD}' packer build -machine-readable \
+                  -var \"aws_region=${AWS_REGION}\" \
+                  -var \"subnet_id=${SUBNET_ID}\" \
+                  -var \"winrm_password=${WINRM_PASSWORD}\" \
+                  -var \"key_name=${KEY_NAME}\" \
+                  -var \"private_key_path=${PRIVATE_KEY_PATH}\" \
+                  -var-file=/workspace/infra/tmp_packer_win.pkrvars.hcl \
+                  packer/windows.pkr.hcl
+              "
+            '''
+            def amiId = sh(script: "cd /workspace/infra && awk -F, '/artifact,0,id/ {print \$NF}' packer/packer-windows.log | awk -F: '{print \$2}' | tail -1", returnStdout: true).trim()
+            if (!amiId) { error "No se pudo extraer WINDOWS_AMI_ID de packer/packer-windows.log" }
+            writeFile file: 'infra/packer/windows_ami_id.txt', text: amiId
+            env.WINDOWS_AMI_ID = amiId
+          }
+        }
+      }
+    }
+
+    stage('Terraform Apply') {
+      steps {
+        withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+          script {
+            def rootDir = '/workspace/infra'
+            def normCidrs = { raw ->
+              def clean = (raw ?: '')
+                .replace('[','').replace(']','')
+                .replace('"','').replace("'",'')
+                .trim()
+              clean ? "[\"${clean}\"]" : "[]"
+            }
+            writeFile file: "${rootDir}/tmp_allowed.tfvars",
+              text: """allowed_ssh_cidrs = ${normCidrs(env.ALLOWED_SSH_CIDRS)}
+allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
+"""
+
+            sh '''
+              set -euo pipefail
+              cd /workspace/infra
+              if [ -f .env ]; then set -a && . ./.env && set +a; fi
+              cd containers
+              docker compose exec terraform sh -c "
+                set -euo pipefail
+                cd /workspace/infra
+                terraform -chdir=terraform init
+                terraform -chdir=terraform apply -auto-approve \
+                  -var \"region=${AWS_REGION}\" \
+                  -var \"vpc_id=${VPC_ID}\" \
+                  -var \"public_subnet_id=${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}\" \
+                  -var \"key_name=${KEY_NAME}\" \
+                  -var \"windows_ami_id=${WINDOWS_AMI_ID}\" \
+                  -var \"windows_admin_password=${WINRM_PASSWORD}\" \
+                  -var-file=/workspace/infra/tmp_allowed.tfvars
+              "
+            '''
+          }
+        }
+      }
+    }
+  }
+}

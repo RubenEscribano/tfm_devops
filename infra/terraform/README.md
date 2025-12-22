@@ -37,12 +37,4 @@ terraform apply -auto-approve [...]
 - Para obtener la contraseña del administrador de Windows: `aws ec2 get-password-data --instance-id <id> --priv-launch-key <path_key.pem>`.
 
 ## Atajo con Makefile
-Desde `infra/` puedes usar:
-```bash
-make packer-windows   # construye AMI Windows (usa WINRM_PASSWORD)
-make packer-macos     # construye AMI macOS (requiere HOST_ID)
-make terraform-plan
-make terraform-apply
-make windows-password # obtiene password Administrator
-```
-Rellena primero `infra/.env` siguiendo `infra/.env.example`.
+Se ha retirado el Makefile local; usa el pipeline de Jenkins para ejecutar el flujo completo.

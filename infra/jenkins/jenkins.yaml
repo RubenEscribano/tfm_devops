@@ -1,0 +1,16 @@
+jenkins:
+  systemMessage: "Jenkins preconfigurado para TFM DevOps (infra apply/destroy).\n"
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_USER:-admin}"
+          password: "${JENKINS_ADMIN_PASSWORD:-admin}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: "http://localhost:8080/"
+  gitSCM:
+    createAccountBasedOnEmail: false

@@ -54,39 +54,6 @@ resource "aws_security_group_rule" "windows_ssh" {
   description       = "SSH temporal (packer/soporte)"
 }
 
-resource "aws_security_group" "macos" {
-  name        = "${var.project}-macos"
-  description = "Acceso SSH para la build de macOS"
-  vpc_id      = var.vpc_id
-
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = var.allowed_ssh_cidrs
-  }
-
-  egress {
-    description = "Salidas abiertas"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = merge(local.common_tags, { Name = "${var.project}-macos-sg" })
-}
-
-# Host dedicado necesario para macOS en AWS
-resource "aws_ec2_host" "mac_host" {
-  count              = var.mac_host_id == null ? 1 : 0
-  instance_type       = var.instance_type_macos
-  availability_zone   = var.macos_availability_zone
-  auto_placement      = "on"
-  tags                = merge(local.common_tags, { Name = "${var.project}-mac-host" })
-}
-
 resource "aws_instance" "windows_builder" {
   ami                    = var.windows_ami_id
   instance_type          = var.instance_type_windows
