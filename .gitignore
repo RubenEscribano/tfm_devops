@@ -55,6 +55,10 @@ infra/**/.terraform/
 .terraform.lock.hcl
 infra/packer/packer-*.log
 infra/packer/*_ami_id.txt
+infra/bootstrap_out.json
+infra/tmp_allowed.tfvars
+infra/tmp_packer_win.pkrvars.hcl
+
 
 # Local env
 infra/.env
