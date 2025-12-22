@@ -56,6 +56,7 @@ services:
       - JENKINS_ADMIN_PASSWORD=${JENKINS_ADMIN_PASSWORD:-admin}
     volumes:
       - ../..:/workspace
+      - ../jenkins/scriptApproval.xml:/usr/share/jenkins/ref/scriptApproval.xml:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - jenkins_home:/var/jenkins_home
 

@@ -1,0 +1,14 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<scriptApproval plugin="script-security@1385.v7d2d9ec4d909">
+  <approvedScriptHashes>
+    <string>SHA512:7f4a020450fc86edea680722fb2668712c16bcfa77cacf62122b1196c25b6c5425f8378b2bd29d3c77fe4b6c4b73ff65616af9a6719bed028886ac236bd27f62</string>
+    <string>SHA512:be281525d2ad977684ff008410e3267a2d46b8523648126de6f8d0ae94ca8dda41771fdb6d2e76b80000c3a47cce9f80de54f1284e9425908c2bb010d936f76e</string>
+  </approvedScriptHashes>
+  <approvedSignatures/>
+  <aclApprovedSignatures/>
+  <approvedClasspathEntries/>
+  <forceSandbox>false</forceSandbox>
+  <pendingScripts/>
+  <pendingSignatures/>
+  <pendingClasspathEntries/>
+</scriptApproval>
