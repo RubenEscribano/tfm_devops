@@ -6,14 +6,13 @@ pipeline {
   }
 
   parameters {
-    string(name: 'AWS_REGION', defaultValue: 'eu-west-1', description: 'Región AWS')
-    string(name: 'AMI_USERS', defaultValue: '["123456789012"]', description: 'Cuentas con permiso de uso de las AMIs')
-    booleanParam(name: 'APPLY', defaultValue: false, description: 'Aplicar Terraform automáticamente')
-    booleanParam(name: 'DESTROY_AT_END', defaultValue: false, description: 'Destruir infraestructura al final')
+    string(name: 'REPO_URL', defaultValue: '', description: 'Repositorio Git a clonar (https://...)')
+    string(name: 'REPO_REF', defaultValue: 'master', description: 'Rama/etiqueta/commit a construir')
+    booleanParam(name: 'SKIP_INFRA', defaultValue: false, description: 'Saltar Bootstrap/Packer/Terraform (requiere WINDOWS_PUBLIC_IP listo)')
   }
 
   environment {
-    AWS_REGION = "${params.AWS_REGION}"
+    AWS_REGION = "eu-west-1"
   }
 
   stages {
@@ -33,6 +32,7 @@ pipeline {
     }
 
     stage('Bootstrap') {
+      when { expression { !params.SKIP_INFRA } }
       steps {
         withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
           script {
@@ -79,6 +79,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
     }
 
     stage('Packer Windows') {
+      when { expression { !params.SKIP_INFRA } }
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -113,13 +114,14 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
             ).trim()
             if (latestAmi && latestAmi != 'None') {
               env.WINDOWS_AMI_ID = latestAmi
+              writeFile file: 'infra/packer/windows_ami_id.txt', text: latestAmi
               echo "Reutilizando AMI disponible más reciente ${latestAmi}"
               return
             }
 
             writeFile file: "${rootDir}/tmp_packer_win.pkrvars.hcl",
               text: """security_group_ids = ${env.SG_WINRM ?: "[]"}
-ami_users         = ${env.AMI_USERS ?: "[]"}
+ami_users         = []
 """
             sh '''
               set -euo pipefail
@@ -151,6 +153,7 @@ ami_users         = ${env.AMI_USERS ?: "[]"}
     }
 
     stage('Terraform Apply') {
+      when { expression { !params.SKIP_INFRA } }
       steps {
         withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
           script {
@@ -185,7 +188,119 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
                   -var \"windows_admin_password=${WINRM_PASSWORD}\" \
                   -var-file=/workspace/infra/tmp_allowed.tfvars
               "
+              docker compose exec terraform sh -c "cd /workspace/infra/terraform && terraform output -json" > ../terraform_out.json
             '''
+            def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/terraform_out.json"))
+            env.WINDOWS_PUBLIC_IP = tfOut.windows_public_ip?.value ?: ''
+          }
+        }
+      }
+    }
+
+    stage('Build App (Windows)') {
+      when {
+        expression { return params.REPO_URL?.trim() }
+      }
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+          string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD'),
+          sshUserPrivateKey(credentialsId: 'ssh-bitbucket-key', keyFileVariable: 'SSH_KEY_FILE', usernameVariable: 'SSH_KEY_USER')
+        ]) {
+          script {
+            if (!env.WINDOWS_PUBLIC_IP?.trim()) {
+              error "No se encontró WINDOWS_PUBLIC_IP (ver outputs de Terraform). Ejecuta sin SKIP_INFRA o proporciona la IP."
+            }
+            def repoUrl = params.REPO_URL?.trim()
+            if (!repoUrl) {
+              echo "REPO_URL vacío, se omite la fase de build."
+              return
+            }
+            def repoRef = params.REPO_REF?.trim() ?: 'master'
+            def sshKeyContent = readFile(env.SSH_KEY_FILE).trim()
+            def rootDir = '/workspace/infra'
+            def composeFile = "${rootDir}/containers/docker-compose.yml"
+
+            echo "Usando instancia Windows ${env.WINDOWS_PUBLIC_IP} para build de ${repoUrl}@${repoRef}"
+            sh """
+              set -euo pipefail
+              cd ${rootDir}/containers
+              docker compose exec packer sh -c "
+                set -euo pipefail
+                python - <<'PY'
+import os, sys
+import subprocess
+from pathlib import Path
+def ensure_pywinrm():
+    try:
+        import winrm  # noqa
+        return
+    except Exception:
+        # Crea un venv aislado para evitar el bloqueo de pip del sistema
+        venv_dir = Path('/tmp/pywinrm_venv')
+        if not venv_dir.exists():
+            subprocess.check_call([sys.executable, "-m", "venv", str(venv_dir)])
+        pip_bin = venv_dir / "bin" / "pip"
+        subprocess.check_call([str(pip_bin), "install", "--quiet", "pywinrm"])
+        site_dir = next(iter((venv_dir / "lib").glob("python*/site-packages")), None)
+        if site_dir:
+            sys.path.insert(0, str(site_dir))
+        import winrm  # noqa
+ensure_pywinrm()
+import winrm
+ip='${env.WINDOWS_PUBLIC_IP}'
+pw='${WINRM_PASSWORD}'
+repo='${repoUrl}'
+ref='${repoRef}'
+priv_key = \"\"\"${sshKeyContent}\"\"\"
+ssh_repo = repo
+if repo.lower().startswith('https://bitbucket.org/pisof/macrospython'):
+    ssh_repo = 'git@bitbucket.org:Pisof/macrospython.git'
+
+session = winrm.Session(ip, auth=('Administrator', pw), transport='ntlm', server_cert_validation='ignore')
+
+# Prepara .ssh y escribe clave vía PowerShell para respetar saltos de línea
+ps_key = f"if (!(Test-Path $env:USERPROFILE\\\\.ssh)) { '{' } New-Item -ItemType Directory -Path $env:USERPROFILE\\\\.ssh | Out-Null { '}' }; " \\
+         f\"@'{chr(10)}{priv_key}{chr(10)}'@ | Set-Content -Path $env:USERPROFILE\\\\.ssh\\\\id_rsa -Encoding ascii\"
+r = session.run_cmd('powershell', ['-Command', ps_key])
+if r.status_code != 0:
+    raise SystemExit(r.std_err.decode(errors='ignore'))
+
+config_lines = [
+    'Host bitbucket.org',
+    '  HostName bitbucket.org',
+    '  User git',
+    '  IdentityFile %USERPROFILE%\\\\.ssh\\\\id_rsa'
+]
+cfg_cmd = ' & '.join([f'cmd /c \"echo {line} >> %USERPROFILE%\\\\.ssh\\\\config\"' for line in config_lines])
+r = session.run_cmd('cmd.exe', ['/c', cfg_cmd])
+if r.status_code != 0:
+    raise SystemExit(r.std_err.decode(errors='ignore'))
+
+commands = [
+    'if exist C:\\\\builder rmdir /s /q C:\\\\builder',
+    'mkdir C:\\\\builder',
+    f'git clone {ssh_repo} C:\\\\builder',
+    f'cd C:\\\\builder && git checkout {ref}',
+    'cd C:\\\\builder && python -m pip install --upgrade pip',
+    'cd C:\\\\builder && pip install -r requirements.txt',
+    'cd C:\\\\builder && pyinstaller packaging\\\\pyinstaller\\\\MacrosPython.spec --noconfirm'
+]
+for cmd in commands:
+    print(f\"[RUN] {cmd}\")
+    r = session.run_cmd('cmd.exe', ['/c', cmd])
+    out = r.std_out.decode(errors='ignore').strip()
+    err = r.std_err.decode(errors='ignore').strip()
+    if out:
+        print(out)
+    if err:
+        print(err, file=sys.stderr)
+    if r.status_code != 0:
+        raise SystemExit(f\"Command failed ({r.status_code}): {cmd}\")
+print('Build finalizado')
+PY
+              "
+            """
           }
         }
       }

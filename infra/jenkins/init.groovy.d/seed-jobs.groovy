@@ -5,8 +5,11 @@ import hudson.plugins.git.GitSCM
 import hudson.plugins.git.UserRemoteConfig
 import hudson.plugins.git.BranchSpec
 import org.jenkinsci.plugins.scriptsecurity.scripts.ScriptApproval
+import hudson.model.BuildAuthorizationToken
+import hudson.model.ParametersDefinitionProperty
+import hudson.model.StringParameterDefinition
 
-def createPipelineJob(String name, String scriptPath) {
+def createPipelineJob(String name, String scriptPath, String token) {
   def j = Jenkins.get()
   def job = j.getItem(name)
 
@@ -34,6 +37,18 @@ def createPipelineJob(String name, String scriptPath) {
   job.definition = defn
   println "Seed: creado job ${name} desde SCM (${scriptPath})"
 
+  if (token?.trim()) {
+    job.setAuthToken(BuildAuthorizationToken.create(token))
+    println "Seed: configurado token remoto para ${name}"
+  }
+
+   // Parametrización visible en la UI (aunque ya estén en el Jenkinsfile)
+   def params = [
+     new StringParameterDefinition('REPO_URL', 'git@bitbucket.org:Pisof/macrospython.git', 'Repositorio Git a clonar (SSH/HTTPS)'),
+     new StringParameterDefinition('REPO_REF', 'master', 'Rama/etiqueta/commit a construir')
+   ]
+   job.addProperty(new ParametersDefinitionProperty(params))
+
   // Autoaprueba el script para evitar pending approvals tras down -v
   try {
     def f = new File("/workspace/${scriptPath}")
@@ -56,5 +71,8 @@ def createPipelineJob(String name, String scriptPath) {
   job.save()
 }
 
-createPipelineJob("infra-apply", "infra/jenkins/Jenkinsfile.create")
-createPipelineJob("infra-destroy", "infra/jenkins/Jenkinsfile.destroy")
+def tokenApply   = System.getenv('INFRA_APPLY_TOKEN')   ?: 'infra-apply-token'
+def tokenDestroy = System.getenv('INFRA_DESTROY_TOKEN') ?: 'infra-destroy-token'
+
+createPipelineJob("infra-apply", "infra/jenkins/Jenkinsfile.create", tokenApply)
+createPipelineJob("infra-destroy", "infra/jenkins/Jenkinsfile.destroy", tokenDestroy)

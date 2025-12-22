@@ -20,3 +20,6 @@ for ami in $AMIS; do
     aws ec2 delete-snapshot --snapshot-id "$s" --region "$AWS_REGION" || true
   done
 done
+
+# Limpia el ID de AMI guardado en el workspace (compartido con Jenkins)
+echo -n '' > /workspace/infra/packer/windows_ami_id.txt || true

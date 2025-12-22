@@ -1,0 +1,12 @@
+{
+  "windows_instance_id": {
+    "sensitive": false,
+    "type": "string",
+    "value": "i-0be9962b6b5ad4edf"
+  },
+  "windows_public_ip": {
+    "sensitive": false,
+    "type": "string",
+    "value": "3.252.130.215"
+  }
+}
