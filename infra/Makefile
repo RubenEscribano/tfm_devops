@@ -53,8 +53,8 @@ packer-windows:
 		-var "winrm_password=$(WINRM_PASSWORD)" \
 		-var "key_name=$(KEY_NAME)" \
 		-var "private_key_path=$(PRIVATE_KEY_PATH)" \
-		-var 'security_group_ids=$(SG_WINRM)' \
-		-var 'ami_users=$(AMI_USERS)' \
+		-var "security_group_ids=$(SG_WINRM)" \
+		-var "ami_users=$(AMI_USERS)" \
 		$(PACKER_DIR)/windows.pkr.hcl
 	@[ -f packer/packer-windows.log ] || (echo "No se generó packer/packer-windows.log; revisa el fallo de Packer" && exit 1)
 	@WINDOWS_AMI_ID=$$(awk -F, '/artifact,0,id/ {print $$NF}' packer/packer-windows.log | awk -F: '{print $$2}' | tail -1); \
@@ -66,11 +66,11 @@ packer-macos:
 	PACKER_LOG=1 PACKER_LOG_PATH=packer/packer-macos.log packer build -machine-readable \
 		-var "aws_region=$(AWS_REGION)" \
 		-var "subnet_id=$(SUBNET_ID)" \
-		-var 'security_group_ids=$(SG_SSH)' \
+		-var "security_group_ids=$(SG_SSH)" \
 		-var "host_id=$(HOST_ID)" \
 		-var "key_name=$(KEY_NAME)" \
 		-var "private_key_path=$(PRIVATE_KEY_PATH)" \
-		-var 'ami_users=$(AMI_USERS)' \
+		-var "ami_users=$(AMI_USERS)" \
 		$(PACKER_DIR)/macos.pkr.hcl
 	@[ -f packer/packer-macos.log ] || (echo "No se generó packer/packer-macos.log; revisa el fallo de Packer" && exit 1)
 	@MACOS_AMI_ID=$$(awk -F, '/artifact,0,id/ {print $$NF}' packer/packer-macos.log | awk -F: '{print $$2}' | tail -1); \

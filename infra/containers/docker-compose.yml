@@ -46,6 +46,7 @@ services:
       context: ..
       dockerfile: containers/Dockerfile.jenkins
     container_name: tfm-jenkins
+    user: "0:0"
     working_dir: /workspace
     ports:
       - "${JENKINS_HTTP_PORT:-8080}:8080"

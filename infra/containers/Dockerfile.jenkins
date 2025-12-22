@@ -4,7 +4,7 @@ ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false"
 
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git curl wget sudo ca-certificates \
+    git curl wget sudo ca-certificates python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # Instala cliente docker + plugin compose (v2) de forma estática

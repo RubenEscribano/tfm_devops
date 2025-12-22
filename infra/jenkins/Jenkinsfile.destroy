@@ -30,24 +30,65 @@ pipeline {
       }
     }
 
-    stage('Destroy infra con contenedores') {
+    stage('Destroy Terraform') {
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
           sh '''
             set -euo pipefail
-            cd infra
+            set -x
+            cd /workspace/infra
             if [ -f .env ]; then set -a && source .env && set +a; fi
+            COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
+            export ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}"
+            export ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}"
+            export VPC_ID="${VPC_ID:-}"
+            export PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}"
+            export MACOS_AZ="${MACOS_AZ:-}"
+            export MAC_HOST_ID="${MAC_HOST_ID:-}"
+            export KEY_NAME="${KEY_NAME:-}"
+            export WINDOWS_AMI_ID="${WINDOWS_AMI_ID:-}"
+            export MACOS_AMI_ID="${MACOS_AMI_ID:-}"
             # Destroy módulo principal
-            docker compose -f containers/docker-compose.tools.yml exec terraform sh -c "cd /workspace/infra && make terraform-init && make terraform-destroy"
-            # Limpieza de AMIs generadas
+            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "cd /workspace/infra && make terraform-init && make terraform-destroy"
+          '''
+        }
+      }
+    }
+
+    stage('Cleanup AMIs') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+        ]) {
+          sh '''
+            set -euo pipefail
+            set -x
+            cd /workspace/infra
+            if [ -f .env ]; then set -a && source .env && set +a; fi
+            COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
             if [ -f packer/windows_ami_id.txt ]; then
               AMI_ID=$(cat packer/windows_ami_id.txt)
-              docker compose -f containers/docker-compose.tools.yml exec terraform sh -c "aws ec2 deregister-image --image-id $AMI_ID --region $AWS_REGION || true; snaps=$(aws ec2 describe-images --image-ids $AMI_ID --region $AWS_REGION --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text 2>/dev/null || true); for s in $snaps; do [ "$s" = "None" ] && continue; aws ec2 delete-snapshot --snapshot-id $s --region $AWS_REGION || true; done"
+              docker compose -f "$COMPOSE_FILE" exec terraform sh -c "aws ec2 deregister-image --image-id $AMI_ID --region $AWS_REGION || true; snaps=$(aws ec2 describe-images --image-ids $AMI_ID --region $AWS_REGION --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text 2>/dev/null || true); for s in $snaps; do [ "$s\" = \"None\" ] && continue; aws ec2 delete-snapshot --snapshot-id $s --region $AWS_REGION || true; done"
             fi
-            # Destroy bootstrap
-            docker compose -f containers/docker-compose.tools.yml exec terraform sh -c "cd /workspace/infra && make bootstrap-destroy"
+          '''
+        }
+      }
+    }
+
+    stage('Destroy Bootstrap') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+        ]) {
+          sh '''
+            set -euo pipefail
+            set -x
+            cd /workspace/infra
+            if [ -f .env ]; then set -a && source .env && set +a; fi
+            COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
+            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "cd /workspace/infra && make bootstrap-destroy"
           '''
         }
       }

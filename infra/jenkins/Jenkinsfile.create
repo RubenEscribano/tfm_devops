@@ -26,7 +26,6 @@ pipeline {
         ]) {
           sh '''
             set -euo pipefail
-            # Comprueba que los contenedores ya estén levantados
             docker ps --format '{{.Names}}' | grep -qw tfm-packer || { echo "tfm-packer no está en ejecución"; exit 1; }
             docker ps --format '{{.Names}}' | grep -qw tfm-terraform || { echo "tfm-terraform no está en ejecución"; exit 1; }
           '''
@@ -34,24 +33,112 @@ pipeline {
       }
     }
 
-    stage('Bootstrap + Packer + Terraform') {
+    stage('Bootstrap') {
+      steps {
+        withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+          script {
+            def rootDir = '/workspace/infra'
+            def composeDir = "${rootDir}/containers"
+            // Prepara tfvars en el workspace (evita problemas de comillas en exec)
+            writeFile file: "${rootDir}/tmp_allowed.tfvars",
+              text: """allowed_ssh_cidrs = ${env.ALLOWED_SSH_CIDRS ?: "[]"}
+allowed_rdp_cidrs = ${env.ALLOWED_RDP_CIDRS ?: "[]"}
+"""
+            sh '''
+              set -euo pipefail
+              cd /workspace/infra
+              if [ -f .env ]; then set -a && . ./.env && set +a; fi
+              cd containers
+              docker compose exec terraform sh -c "
+                set -euo pipefail
+                cd /workspace/infra
+                terraform -chdir=bootstrap init
+                terraform -chdir=bootstrap apply -auto-approve \
+                  -var \"region=${AWS_REGION}\" \
+                  -var \"vpc_cidr=${BOOTSTRAP_VPC_CIDR}\" \
+                  -var \"public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}\" \
+                  -var \"macos_availability_zone=${MACOS_AZ}\" \
+                  -var \"key_name=${KEY_NAME}\" \
+                  -var \"public_key_path=${PUBLIC_KEY_PATH}\" \
+                  -var-file=/workspace/infra/tmp_allowed.tfvars
+              "
+              docker compose exec terraform sh -c "cd /workspace/infra/bootstrap && terraform output -json" > ../bootstrap_out.json
+            '''
+            def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/bootstrap_out.json"))
+            env.VPC_ID = tfOut.vpc_id?.value ?: ''
+            env.PUBLIC_SUBNET_ID = tfOut.public_subnet_id?.value ?: ''
+            env.SG_WINRM_ID = tfOut.security_group_packer_windows?.value ?: ''
+            env.SG_SSH_ID = tfOut.security_group_packer_macos?.value ?: ''
+            env.KEY_NAME = tfOut.key_name?.value ?: ''
+            env.SUBNET_ID = env.PUBLIC_SUBNET_ID
+          }
+        }
+      }
+    }
+
+    stage('Packer Windows') {
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
           string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
         ]) {
+          script {
+            def rootDir = '/workspace/infra'
+            writeFile file: "${rootDir}/tmp_packer_win.pkrvars.hcl",
+              text: """security_group_ids = ${env.SG_WINRM ?: "[]"}
+ami_users         = ${env.AMI_USERS ?: "[]"}
+"""
+            sh '''
+              set -euo pipefail
+              cd /workspace/infra
+              if [ -f .env ]; then set -a && . ./.env && set +a; fi
+              cd containers
+              docker compose exec packer sh -c "
+                set -euo pipefail
+                cd /workspace/infra
+                packer init packer/windows.pkr.hcl
+                mkdir -p packer
+                PACKER_LOG=1 PACKER_LOG_PATH=packer/packer-windows.log PACKER_WINRM_PASSWORD='${WINRM_PASSWORD}' packer build -machine-readable \
+                  -var \"aws_region=${AWS_REGION}\" \
+                  -var \"subnet_id=${SUBNET_ID}\" \
+                  -var \"winrm_password=${WINRM_PASSWORD}\" \
+                  -var \"key_name=${KEY_NAME}\" \
+                  -var \"private_key_path=${PRIVATE_KEY_PATH}\" \
+                  -var-file=/workspace/infra/tmp_packer_win.pkrvars.hcl \
+                  packer/windows.pkr.hcl
+              "
+            '''
+            def amiId = sh(script: "cd /workspace/infra && awk -F, '/artifact,0,id/ {print \$NF}' packer/packer-windows.log | awk -F: '{print \$2}' | tail -1", returnStdout: true).trim()
+            if (!amiId) { error "No se pudo extraer WINDOWS_AMI_ID de packer/packer-windows.log" }
+            writeFile file: 'infra/packer/windows_ami_id.txt', text: amiId
+            env.WINDOWS_AMI_ID = amiId
+          }
+        }
+      }
+    }
+
+    stage('Terraform Apply') {
+      steps {
+        withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
           sh '''
             set -euo pipefail
-            cd infra
-            # Exporta variables del .env si existe
-            if [ -f .env ]; then set -a && source .env && set +a; fi
-            # Bootstrap
-            docker compose -f containers/docker-compose.tools.yml exec terraform sh -c "cd /workspace/infra && make bootstrap-init && make bootstrap-apply"
-            # Packer Windows
-            docker compose -f containers/docker-compose.tools.yml exec packer sh -c "cd /workspace/infra && packer init packer/windows.pkr.hcl && make packer-windows"
-            WINDOWS_AMI_ID=$(cat packer/windows_ami_id.txt)
-            # Terraform apply
-            docker compose -f containers/docker-compose.tools.yml exec terraform sh -c "cd /workspace/infra && make terraform-init && make terraform-apply"
+            cd /workspace/infra
+            if [ -f .env ]; then set -a && . ./.env && set +a; fi
+            printf 'allowed_ssh_cidrs = %s\nallowed_rdp_cidrs = %s\n' "${ALLOWED_SSH_CIDRS:-[]}" "${ALLOWED_RDP_CIDRS:-[]}" > tmp_allowed.tfvars
+            cd containers
+            docker compose exec terraform sh -c "
+              set -euo pipefail
+              cd /workspace/infra
+              terraform -chdir=terraform init
+              terraform -chdir=terraform apply -auto-approve \
+                -var \"region=${AWS_REGION}\" \
+                -var \"vpc_id=${VPC_ID}\" \
+                -var \"public_subnet_id=${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}\" \
+                -var \"key_name=${KEY_NAME}\" \
+                -var \"windows_ami_id=${WINDOWS_AMI_ID}\" \
+                -var \"windows_admin_password=${WINRM_PASSWORD}\" \
+                -var-file=/workspace/infra/tmp_allowed.tfvars
+            "
           '''
         }
       }
