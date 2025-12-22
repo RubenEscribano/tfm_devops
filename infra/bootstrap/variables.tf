@@ -31,11 +31,6 @@ variable "key_name" {
   type        = string
 }
 
-variable "macos_availability_zone" {
-  description = "AZ donde se reservará el host dedicado macOS."
-  type        = string
-}
-
 variable "allowed_ssh_cidrs" {
   description = "CIDRs permitidos para SSH."
   type        = list(string)

@@ -7,7 +7,6 @@ pipeline {
 
   parameters {
     string(name: 'AWS_REGION', defaultValue: 'eu-west-1', description: 'Región AWS')
-    string(name: 'MACOS_AZ', defaultValue: 'eu-west-1a', description: 'AZ para host mac')
     string(name: 'AMI_USERS', defaultValue: '["123456789012"]', description: 'Cuentas con permiso de uso de las AMIs')
   }
 
@@ -41,17 +40,48 @@ pipeline {
             cd /workspace/infra
             if [ -f .env ]; then set -a && source .env && set +a; fi
             COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
-            export ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}"
-            export ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}"
-            export VPC_ID="${VPC_ID:-}"
-            export PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}"
-            export MACOS_AZ="${MACOS_AZ:-}"
-            export MAC_HOST_ID="${MAC_HOST_ID:-}"
-            export KEY_NAME="${KEY_NAME:-}"
-            export WINDOWS_AMI_ID="${WINDOWS_AMI_ID:-}"
-            export MACOS_AMI_ID="${MACOS_AMI_ID:-}"
+            ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}"
+            ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}"
+            VPC_ID="${VPC_ID:-}"
+            PUBLIC_SUBNET_ID="${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}"
+            KEY_NAME="${KEY_NAME:-}"
+            WINDOWS_AMI_ID="${WINDOWS_AMI_ID:-}"
+
+            fmt_cidrs() {
+              val="$1"
+              val="${val#[}"
+              val="${val%]}"
+              out=""
+              IFS=',' read -ra parts <<< "$val"
+              for p in "${parts[@]}"; do
+                p="${p//\"/}"
+                p="${p//\'/}"
+                p="${p// /}"
+                [ -z "$p" ] && continue
+                out="${out}\"${p}\","
+              done
+              out="${out%,}"
+              [ -n "$out" ] && echo "[${out}]" || echo "[]"
+            }
+
+            cat > /workspace/infra/tmp_allowed.tfvars <<EOF
+allowed_ssh_cidrs = $(fmt_cidrs "$ALLOWED_SSH_CIDRS")
+allowed_rdp_cidrs = $(fmt_cidrs "$ALLOWED_RDP_CIDRS")
+EOF
+
             # Destroy módulo principal
-            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "cd /workspace/infra && make terraform-init && make terraform-destroy"
+            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "
+              set -euo pipefail
+              cd /workspace/infra
+              terraform -chdir=terraform init
+              terraform -chdir=terraform destroy -auto-approve \
+                -var \"region=${AWS_REGION}\" \
+                -var \"vpc_id=${VPC_ID}\" \
+                -var \"public_subnet_id=${PUBLIC_SUBNET_ID}\" \
+                -var \"key_name=${KEY_NAME}\" \
+                -var \"windows_ami_id=${WINDOWS_AMI_ID}\" \
+                -var-file=/workspace/infra/tmp_allowed.tfvars
+            "
           '''
         }
       }
@@ -88,7 +118,45 @@ pipeline {
             cd /workspace/infra
             if [ -f .env ]; then set -a && source .env && set +a; fi
             COMPOSE_FILE=/workspace/infra/containers/docker-compose.yml
-            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "cd /workspace/infra && make bootstrap-destroy"
+            ALLOWED_SSH_CIDRS="${ALLOWED_SSH_CIDRS:-}"
+            ALLOWED_RDP_CIDRS="${ALLOWED_RDP_CIDRS:-}"
+            KEY_NAME="${KEY_NAME:-}"
+            PUBLIC_KEY_PATH="${PUBLIC_KEY_PATH:-}"
+
+            fmt_cidrs() {
+              val="$1"
+              val="${val#[}"
+              val="${val%]}"
+              out=""
+              IFS=',' read -ra parts <<< "$val"
+              for p in "${parts[@]}"; do
+                p="${p//\"/}"
+                p="${p//\'/}"
+                p="${p// /}"
+                [ -z "$p" ] && continue
+                out="${out}\"${p}\","
+              done
+              out="${out%,}"
+              [ -n "$out" ] && echo "[${out}]" || echo "[]"
+            }
+
+            cat > /workspace/infra/tmp_allowed.tfvars <<EOF
+allowed_ssh_cidrs = $(fmt_cidrs "$ALLOWED_SSH_CIDRS")
+allowed_rdp_cidrs = $(fmt_cidrs "$ALLOWED_RDP_CIDRS")
+EOF
+
+            docker compose -f "$COMPOSE_FILE" exec terraform sh -c "
+              set -euo pipefail
+              cd /workspace/infra
+              terraform -chdir=bootstrap init
+              terraform -chdir=bootstrap destroy -auto-approve \
+                -var \"region=${AWS_REGION}\" \
+                -var \"vpc_cidr=${BOOTSTRAP_VPC_CIDR}\" \
+                -var \"public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}\" \
+                -var \"key_name=${KEY_NAME}\" \
+                -var \"public_key_path=${PUBLIC_KEY_PATH}\" \
+                -var-file=/workspace/infra/tmp_allowed.tfvars
+            "
           '''
         }
       }

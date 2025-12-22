@@ -82,44 +82,9 @@ resource "aws_security_group" "packer_windows" {
   tags = merge(local.common_tags, { Name = "${var.project}-packer-windows-sg" })
 }
 
-resource "aws_security_group" "packer_macos" {
-  name        = "${var.project}-packer-macos"
-  description = "Acceso SSH desde la red de CI para Packer macOS"
-  vpc_id      = aws_vpc.this.id
-
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = var.allowed_ssh_cidrs
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = merge(local.common_tags, { Name = "${var.project}-packer-macos-sg" })
-}
-
 resource "aws_key_pair" "this" {
   key_name   = var.key_name
   public_key = file(var.public_key_path)
 
   tags = merge(local.common_tags, { Name = "${var.project}-key" })
 }
-
-# Host dedicado para macOS (se reutiliza para Packer y para las instancias finales)
-## Desactivar Mac
-/*
-resource "aws_ec2_host" "mac_host" {
-  instance_type     = "mac1.metal"
-  availability_zone = var.macos_availability_zone
-  auto_placement    = "on"
-
-  tags = merge(local.common_tags, { Name = "${var.project}-mac-host" })
-}
-*/

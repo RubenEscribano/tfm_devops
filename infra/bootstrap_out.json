@@ -9,11 +9,6 @@
     "type": "string",
     "value": "subnet-0846ec7cae4b8a1c9"
   },
-  "security_group_packer_macos": {
-    "sensitive": false,
-    "type": "string",
-    "value": "sg-03e2de516a65832b3"
-  },
   "security_group_packer_windows": {
     "sensitive": false,
     "type": "string",

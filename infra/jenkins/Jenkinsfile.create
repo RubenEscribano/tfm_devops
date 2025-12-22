@@ -7,7 +7,6 @@ pipeline {
 
   parameters {
     string(name: 'AWS_REGION', defaultValue: 'eu-west-1', description: 'Región AWS')
-    string(name: 'MACOS_AZ', defaultValue: 'eu-west-1a', description: 'AZ para host mac')
     string(name: 'AMI_USERS', defaultValue: '["123456789012"]', description: 'Cuentas con permiso de uso de las AMIs')
     booleanParam(name: 'APPLY', defaultValue: false, description: 'Aplicar Terraform automáticamente')
     booleanParam(name: 'DESTROY_AT_END', defaultValue: false, description: 'Destruir infraestructura al final')
@@ -39,10 +38,15 @@ pipeline {
           script {
             def rootDir = '/workspace/infra'
             def composeDir = "${rootDir}/containers"
+            def normCidrs = { val ->
+              if (!val?.trim()) { return "[]" }
+              def clean = val.replaceAll(/[\\[\\]\"]/, "")
+              return "[\"${clean}\"]"
+            }
             // Prepara tfvars en el workspace (evita problemas de comillas en exec)
             writeFile file: "${rootDir}/tmp_allowed.tfvars",
-              text: """allowed_ssh_cidrs = ${env.ALLOWED_SSH_CIDRS ?: "[]"}
-allowed_rdp_cidrs = ${env.ALLOWED_RDP_CIDRS ?: "[]"}
+              text: """allowed_ssh_cidrs = ${normCidrs(env.ALLOWED_SSH_CIDRS)}
+allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
 """
             sh '''
               set -euo pipefail
@@ -57,7 +61,6 @@ allowed_rdp_cidrs = ${env.ALLOWED_RDP_CIDRS ?: "[]"}
                   -var \"region=${AWS_REGION}\" \
                   -var \"vpc_cidr=${BOOTSTRAP_VPC_CIDR}\" \
                   -var \"public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}\" \
-                  -var \"macos_availability_zone=${MACOS_AZ}\" \
                   -var \"key_name=${KEY_NAME}\" \
                   -var \"public_key_path=${PUBLIC_KEY_PATH}\" \
                   -var-file=/workspace/infra/tmp_allowed.tfvars
@@ -68,7 +71,6 @@ allowed_rdp_cidrs = ${env.ALLOWED_RDP_CIDRS ?: "[]"}
             env.VPC_ID = tfOut.vpc_id?.value ?: ''
             env.PUBLIC_SUBNET_ID = tfOut.public_subnet_id?.value ?: ''
             env.SG_WINRM_ID = tfOut.security_group_packer_windows?.value ?: ''
-            env.SG_SSH_ID = tfOut.security_group_packer_macos?.value ?: ''
             env.KEY_NAME = tfOut.key_name?.value ?: ''
             env.SUBNET_ID = env.PUBLIC_SUBNET_ID
           }
@@ -120,26 +122,40 @@ ami_users         = ${env.AMI_USERS ?: "[]"}
     stage('Terraform Apply') {
       steps {
         withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
-          sh '''
-            set -euo pipefail
-            cd /workspace/infra
-            if [ -f .env ]; then set -a && . ./.env && set +a; fi
-            printf 'allowed_ssh_cidrs = %s\nallowed_rdp_cidrs = %s\n' "${ALLOWED_SSH_CIDRS:-[]}" "${ALLOWED_RDP_CIDRS:-[]}" > tmp_allowed.tfvars
-            cd containers
-            docker compose exec terraform sh -c "
+          script {
+            def rootDir = '/workspace/infra'
+            def normCidrs = { raw ->
+              def clean = (raw ?: '')
+                .replace('[','').replace(']','')
+                .replace('"','').replace("'",'')
+                .trim()
+              clean ? "[\"${clean}\"]" : "[]"
+            }
+            writeFile file: "${rootDir}/tmp_allowed.tfvars",
+              text: """allowed_ssh_cidrs = ${normCidrs(env.ALLOWED_SSH_CIDRS)}
+allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
+"""
+
+            sh '''
               set -euo pipefail
               cd /workspace/infra
-              terraform -chdir=terraform init
-              terraform -chdir=terraform apply -auto-approve \
-                -var \"region=${AWS_REGION}\" \
-                -var \"vpc_id=${VPC_ID}\" \
-                -var \"public_subnet_id=${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}\" \
-                -var \"key_name=${KEY_NAME}\" \
-                -var \"windows_ami_id=${WINDOWS_AMI_ID}\" \
-                -var \"windows_admin_password=${WINRM_PASSWORD}\" \
-                -var-file=/workspace/infra/tmp_allowed.tfvars
-            "
-          '''
+              if [ -f .env ]; then set -a && . ./.env && set +a; fi
+              cd containers
+              docker compose exec terraform sh -c "
+                set -euo pipefail
+                cd /workspace/infra
+                terraform -chdir=terraform init
+                terraform -chdir=terraform apply -auto-approve \
+                  -var \"region=${AWS_REGION}\" \
+                  -var \"vpc_id=${VPC_ID}\" \
+                  -var \"public_subnet_id=${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}\" \
+                  -var \"key_name=${KEY_NAME}\" \
+                  -var \"windows_ami_id=${WINDOWS_AMI_ID}\" \
+                  -var \"windows_admin_password=${WINRM_PASSWORD}\" \
+                  -var-file=/workspace/infra/tmp_allowed.tfvars
+              "
+            '''
+          }
         }
       }
     }
