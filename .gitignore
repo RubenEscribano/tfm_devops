@@ -58,6 +58,7 @@ infra/packer/*_ami_id.txt
 infra/bootstrap_out.json
 infra/tmp_allowed.tfvars
 infra/tmp_packer_win.pkrvars.hcl
+infra/terraform_out.json
 
 
 # Local env

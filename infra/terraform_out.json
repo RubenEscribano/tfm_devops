@@ -2,11 +2,11 @@
   "windows_instance_id": {
     "sensitive": false,
     "type": "string",
-    "value": "i-0be9962b6b5ad4edf"
+    "value": "i-0fadd108a55bbc685"
   },
   "windows_public_ip": {
     "sensitive": false,
     "type": "string",
-    "value": "3.252.130.215"
+    "value": "54.195.165.103"
   }
 }
