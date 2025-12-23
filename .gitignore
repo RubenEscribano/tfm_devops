@@ -59,6 +59,7 @@ infra/bootstrap_out.json
 infra/tmp_allowed.tfvars
 infra/tmp_packer_win.pkrvars.hcl
 infra/terraform_out.json
+infra/terraform/windows_public_ip.txt
 
 
 # Local env

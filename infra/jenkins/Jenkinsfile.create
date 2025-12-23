@@ -8,7 +8,6 @@ pipeline {
   parameters {
     string(name: 'REPO_URL', defaultValue: '', description: 'Repositorio Git a clonar (https://...)')
     string(name: 'REPO_REF', defaultValue: 'master', description: 'Rama/etiqueta/commit a construir')
-    booleanParam(name: 'SKIP_INFRA', defaultValue: false, description: 'Saltar Bootstrap/Packer/Terraform (requiere WINDOWS_PUBLIC_IP listo)')
   }
 
   environment {
@@ -16,6 +15,63 @@ pipeline {
   }
 
   stages {
+    stage('Detectar instancia existente') {
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+          string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
+        ]) {
+          script {
+            def rootDir = '/workspace/infra'
+            def ipFile = "${rootDir}/terraform/windows_public_ip.txt"
+            if (fileExists(ipFile)) {
+              def savedIp = readFile(ipFile).trim()
+              if (savedIp) {
+                echo "Probando instancia Windows existente ${savedIp}"
+                def ok = sh(
+                  script: """
+                    set -euo pipefail
+                    cd /workspace/infra/containers
+                    docker compose exec packer sh -c '
+                      set -euo pipefail
+                      python - <<\"PY\"
+import sys, subprocess
+try:
+    import winrm  # noqa
+except Exception:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pywinrm"])
+    import winrm  # noqa
+ip = "${savedIp}"
+pw = "${WINRM_PASSWORD}"
+session = winrm.Session(f"https://{ip}:5986/wsman", auth=("Administrator", pw), transport="ntlm", server_cert_validation="ignore")
+try:
+    r = session.run_cmd("cmd.exe", ["/c", "echo ok"])
+    sys.exit(0 if r.status_code == 0 else 1)
+except Exception:
+    sys.exit(1)
+PY
+                    '
+                  """,
+                  returnStatus: true
+                ) == 0
+                if (ok) {
+                  env.WINDOWS_PUBLIC_IP = savedIp
+                  env.WINDOWS_PUBLIC_IP = savedIp
+                  echo "Instancia válida reutilizada: ${savedIp}"
+                } else {
+                  echo "Instancia guardada ${savedIp} no responde, se recreará."
+                }
+              } else {
+                echo "Archivo ${ipFile} está vacío; se continuará recreando la infraestructura."
+              }
+            } else {
+              echo "No se encontró windows_public_ip.txt en el workspace."
+            }
+          }
+        }
+      }
+    }
+
     stage('Verificar contenedores packer/terraform') {
       steps {
         withCredentials([
@@ -32,7 +88,7 @@ pipeline {
     }
 
     stage('Bootstrap') {
-      when { expression { !params.SKIP_INFRA } }
+      when { expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } }
       steps {
         withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
           script {
@@ -79,7 +135,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
     }
 
     stage('Packer Windows') {
-      when { expression { !params.SKIP_INFRA } }
+      when { expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } }
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -153,7 +209,7 @@ ami_users         = []
     }
 
     stage('Terraform Apply') {
-      when { expression { !params.SKIP_INFRA } }
+      when { expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } }
       steps {
         withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
           script {
@@ -192,6 +248,9 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
             '''
             def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/terraform_out.json"))
             env.WINDOWS_PUBLIC_IP = tfOut.windows_public_ip?.value ?: ''
+            if (env.WINDOWS_PUBLIC_IP?.trim()) {
+              writeFile file: 'infra/terraform/windows_public_ip.txt', text: env.WINDOWS_PUBLIC_IP
+            }
           }
         }
       }
@@ -209,7 +268,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
         ]) {
           script {
             if (!env.WINDOWS_PUBLIC_IP?.trim()) {
-              error "No se encontró WINDOWS_PUBLIC_IP (ver outputs de Terraform). Ejecuta sin SKIP_INFRA o proporciona la IP."
+              error "No se encontró WINDOWS_PUBLIC_IP (ver outputs de Terraform o valida la instancia existente)."
             }
             def repoUrl = params.REPO_URL?.trim()
             if (!repoUrl) {

@@ -6,8 +6,6 @@
    En la pestaña “This build is parameterized” marca/añade:
    - `REPO_URL` = `git@bitbucket.org:Pisof/macrospython.git`
    - `REPO_REF` = `master`
-   - `SKIP_INFRA` = `false` (déjalo en `true` solo si ya tienes `WINDOWS_PUBLIC_IP` y quieres saltar Bootstrap/Packer/Terraform)
-   - `WINDOWS_PUBLIC_IP` = `3.252.130.215` (solo si usas `SKIP_INFRA=true`, pon aquí la IP de la instancia Windows ya levantada)
 
 2. **Origen del pipeline**  
    El seed ya crea el job con el script inline (no necesitas SCM). Si reconfiguras manualmente, deja “Pipeline script” con el Jenkinsfile del proyecto.
