@@ -124,7 +124,7 @@ build {
       "choco install -y git python3 awscli",
       "$env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User')",
       "python -m pip install --upgrade pip",
-      "python -m pip install --upgrade build wheel pyinstaller"
+      "python -m pip install --upgrade build wheel pyinstaller pywinrm"
     ]
   }
 }

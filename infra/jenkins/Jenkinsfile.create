@@ -217,89 +217,152 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
               return
             }
             def repoRef = params.REPO_REF?.trim() ?: 'master'
-            def sshKeyContent = readFile(env.SSH_KEY_FILE).trim()
             def rootDir = '/workspace/infra'
             def composeFile = "${rootDir}/containers/docker-compose.yml"
+            // Prepara clave y script en base64 para pasarlos como variables de entorno al contenedor
+            def sshKeyB64 = sh(script: "base64 ${env.SSH_KEY_FILE}", returnStdout: true).trim()
+            def ps1LocalPath = '/workspace/infra/jenkins/scripts/win_build.ps1'
+            def ps1Content = readFile(ps1LocalPath)
+            def ps1B64 = java.util.Base64.getEncoder().encodeToString(ps1Content.getBytes("UTF-8"))
+            def specContent = readFile('/workspace/packaging/pyinstaller/MacrosPython.spec')
+            def specB64 = java.util.Base64.getEncoder().encodeToString(specContent.getBytes("UTF-8"))
+            def pyScript = '''
+import os
+import sys
+import time
+import subprocess
+import base64
+
+try:
+    import winrm  # noqa
+except Exception:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pywinrm"])
+    import winrm  # noqa
+
+ip = os.environ.get("WIN_IP", "").strip()
+pw = os.environ.get("WIN_PW", "").strip()
+repo = os.environ.get("REPO_URL", "").strip()
+ref = os.environ.get("REPO_REF", "master").strip()
+if not ip or not pw or not repo:
+    raise SystemExit("Missing env vars WIN_IP/WIN_PW/REPO_URL")
+
+with open("/tmp/ssh_key", "r", encoding="ascii") as fh:
+    priv_key = fh.read()
+
+ssh_repo = repo
+if repo.lower().startswith("https://bitbucket.org/pisof/macrospython"):
+    ssh_repo = "git@bitbucket.org:Pisof/macrospython.git"
+
+# Usa WinRM sobre HTTPS 5986 (el SG abre 5986, no 5985). La plantilla habilita listener SSL.
+endpoint = f"https://{ip}:5986/wsman"
+session = winrm.Session(
+    endpoint,
+    auth=("Administrator", pw),
+    transport="ntlm",
+    server_cert_validation="ignore",
+    read_timeout_sec=60,
+    operation_timeout_sec=30,
+)
+
+# Espera a que WinRM esté operativo (Windows puede tardar tras el boot)
+deadline = time.time() + 600  # hasta 10 min
+last_err = None
+while time.time() < deadline:
+    try:
+        r = session.run_cmd("cmd.exe", ["/c", "echo winrm-ready"])
+        if r.status_code == 0:
+            break
+    except Exception as e:
+        last_err = e
+        time.sleep(10)
+else:
+    raise SystemExit(f"WinRM no respondió en 10 minutos: {last_err}")
+
+# Escribe el script PowerShell y el spec en la instancia sin alterar el contenido
+ps1_raw = "{ps1_b64}"
+r_copy = session.run_cmd(
+    "powershell",
+    [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        f"[IO.File]::WriteAllBytes('C:\\\\win_build.ps1',[Convert]::FromBase64String('{ps1_raw}'))",
+    ],
+)
+if r_copy.status_code != 0:
+    raise SystemExit(f"Failed to write PS1: {r_copy.std_err.decode(errors='ignore')}")
+
+spec_raw = "{spec_b64}"
+# Escribe el spec en C:/MacrosPython.spec (PS1 lo moverá dentro del repo)
+r_spec = session.run_cmd(
+    "powershell",
+    [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        f"[IO.File]::WriteAllBytes('C:\\\\MacrosPython.spec',[Convert]::FromBase64String('{spec_raw}'))",
+    ],
+)
+if r_spec.status_code != 0:
+    raise SystemExit(f"Failed to write spec: {r_spec.std_err.decode(errors='ignore')}")
+
+key_b64 = base64.b64encode(priv_key.encode("ascii")).decode()
+
+r = session.run_cmd(
+    "powershell",
+    [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        "C:\\win_build.ps1",
+        "-Repo",
+        ssh_repo,
+        "-Ref",
+        ref,
+        "-KeyB64",
+        key_b64,
+        "-SpecPath",
+        "C:\\MacrosPython.spec",
+    ],
+)
+out = r.std_out.decode(errors="ignore").strip()
+err = r.std_err.decode(errors="ignore").strip()
+if out:
+    print(out)
+if err:
+    print(err, file=sys.stderr)
+if r.status_code != 0:
+    raise SystemExit(f"PowerShell script failed ({r.status_code})")
+'''
+            pyScript = pyScript.replace("{ps1_b64}", ps1B64).replace("{spec_b64}", specB64)
+            def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(pyScript.getBytes("UTF-8"))
 
             echo "Usando instancia Windows ${env.WINDOWS_PUBLIC_IP} para build de ${repoUrl}@${repoRef}"
             sh """
               set -euo pipefail
               cd ${rootDir}/containers
-              docker compose exec packer sh -c "
-                set -euo pipefail
-                python - <<'PY'
-import os, sys
-import subprocess
-from pathlib import Path
-def ensure_pywinrm():
-    try:
-        import winrm  # noqa
-        return
-    except Exception:
-        # Crea un venv aislado para evitar el bloqueo de pip del sistema
-        venv_dir = Path('/tmp/pywinrm_venv')
-        if not venv_dir.exists():
-            subprocess.check_call([sys.executable, "-m", "venv", str(venv_dir)])
-        pip_bin = venv_dir / "bin" / "pip"
-        subprocess.check_call([str(pip_bin), "install", "--quiet", "pywinrm"])
-        site_dir = next(iter((venv_dir / "lib").glob("python*/site-packages")), None)
-        if site_dir:
-            sys.path.insert(0, str(site_dir))
-        import winrm  # noqa
-ensure_pywinrm()
-import winrm
-ip='${env.WINDOWS_PUBLIC_IP}'
-pw='${WINRM_PASSWORD}'
-repo='${repoUrl}'
-ref='${repoRef}'
-priv_key = \"\"\"${sshKeyContent}\"\"\"
-ssh_repo = repo
-if repo.lower().startswith('https://bitbucket.org/pisof/macrospython'):
-    ssh_repo = 'git@bitbucket.org:Pisof/macrospython.git'
-
-session = winrm.Session(ip, auth=('Administrator', pw), transport='ntlm', server_cert_validation='ignore')
-
-# Prepara .ssh y escribe clave vía PowerShell para respetar saltos de línea
-ps_key = f"if (!(Test-Path $env:USERPROFILE\\\\.ssh)) { '{' } New-Item -ItemType Directory -Path $env:USERPROFILE\\\\.ssh | Out-Null { '}' }; " \\
-         f\"@'{chr(10)}{priv_key}{chr(10)}'@ | Set-Content -Path $env:USERPROFILE\\\\.ssh\\\\id_rsa -Encoding ascii\"
-r = session.run_cmd('powershell', ['-Command', ps_key])
-if r.status_code != 0:
-    raise SystemExit(r.std_err.decode(errors='ignore'))
-
-config_lines = [
-    'Host bitbucket.org',
-    '  HostName bitbucket.org',
-    '  User git',
-    '  IdentityFile %USERPROFILE%\\\\.ssh\\\\id_rsa'
-]
-cfg_cmd = ' & '.join([f'cmd /c \"echo {line} >> %USERPROFILE%\\\\.ssh\\\\config\"' for line in config_lines])
-r = session.run_cmd('cmd.exe', ['/c', cfg_cmd])
-if r.status_code != 0:
-    raise SystemExit(r.std_err.decode(errors='ignore'))
-
-commands = [
-    'if exist C:\\\\builder rmdir /s /q C:\\\\builder',
-    'mkdir C:\\\\builder',
-    f'git clone {ssh_repo} C:\\\\builder',
-    f'cd C:\\\\builder && git checkout {ref}',
-    'cd C:\\\\builder && python -m pip install --upgrade pip',
-    'cd C:\\\\builder && pip install -r requirements.txt',
-    'cd C:\\\\builder && pyinstaller packaging\\\\pyinstaller\\\\MacrosPython.spec --noconfirm'
-]
-for cmd in commands:
-    print(f\"[RUN] {cmd}\")
-    r = session.run_cmd('cmd.exe', ['/c', cmd])
-    out = r.std_out.decode(errors='ignore').strip()
-    err = r.std_err.decode(errors='ignore').strip()
-    if out:
-        print(out)
-    if err:
-        print(err, file=sys.stderr)
-    if r.status_code != 0:
-        raise SystemExit(f\"Command failed ({r.status_code}): {cmd}\")
-print('Build finalizado')
-PY
-              "
+              SSH_KEY_B64='${sshKeyB64}'
+              PY_SCRIPT_B64='${pyScriptB64}'
+              WIN_IP='${env.WINDOWS_PUBLIC_IP}'
+              WIN_PW='${WINRM_PASSWORD}'
+              REPO_URL='${repoUrl}'
+              REPO_REF='${repoRef}'
+              docker compose exec \
+                -e SSH_KEY_B64="\$SSH_KEY_B64" \
+                -e PY_SCRIPT_B64="\$PY_SCRIPT_B64" \
+                -e WIN_IP="\$WIN_IP" \
+                -e WIN_PW="\$WIN_PW" \
+                -e REPO_URL="\$REPO_URL" \
+                -e REPO_REF="\$REPO_REF" \
+                packer sh -c '
+                  set -euo pipefail
+                  echo "\$SSH_KEY_B64" | base64 -d > /tmp/ssh_key
+                  echo "\$PY_SCRIPT_B64" | base64 -d > /tmp/build.py
+                  WIN_IP="\$WIN_IP" WIN_PW="\$WIN_PW" REPO_URL="\$REPO_URL" REPO_REF="\$REPO_REF" python3 /tmp/build.py
+                '
             """
           }
         }

@@ -10,10 +10,7 @@
    - `WINDOWS_PUBLIC_IP` = `3.252.130.215` (solo si usas `SKIP_INFRA=true`, pon aquí la IP de la instancia Windows ya levantada)
 
 2. **Origen del pipeline**  
-   En la sección “Pipeline”, selecciona “Pipeline script from SCM” y apunta a:
-   - SCM: Git
-   - Repositorio: `file:///workspace`
-   - Script Path: `/workspace/infra/jenkins/Jenkinsfile.create`
+   El seed ya crea el job con el script inline (no necesitas SCM). Si reconfiguras manualmente, deja “Pipeline script” con el Jenkinsfile del proyecto.
 
 3. **Aprobación de scripts Groovy**  
    Si hay aprobaciones pendientes, ve a “Manage Jenkins → In-process Script Approval” y aprueba los scripts listados. El seed intenta autoaprobar, pero comprueba que no queden pendientes.
