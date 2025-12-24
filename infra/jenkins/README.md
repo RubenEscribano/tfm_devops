@@ -6,6 +6,7 @@
    En la pestaña “This build is parameterized” marca/añade:
    - `REPO_URL` = `git@bitbucket.org:Pisof/macrospython.git`
    - `REPO_REF` = `master`
+   - `PUBLISH_ONLY`= TRUE
 
 2. **Origen del pipeline**  
    El seed ya crea el job con el script inline (no necesitas SCM). Si reconfiguras manualmente, deja “Pipeline script” con el Jenkinsfile del proyecto.
@@ -38,9 +39,15 @@ docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-apply/config.xml infra/jenkin
 docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-destroy/config.xml infra/jenkins/job-infra-destroy.xml
 ```
 
+## Artifactory local
+- Se añadió el contenedor `artifactory` en `infra/containers/docker-compose.yml` (puerto 8081, datos en volumen `artifactory_data`).
+- Arranca junto con el resto de servicios con `docker compose up -d` en `infra/containers`.
+- El pipeline publica el `.exe` en `http://artifactory:8081/artifactory/generic-local/` usando credencial Jenkins `artifactory-admin` (user/pass).
+- El artefacto se copia al workspace del job y se archiva; verifica que el contenedor esté levantado y la credencial exista.
+
 ## TODO (pendiente)
-- Añadir almacenamiento/publicación de artefactos (Artifactory/S3/CodeArtifact) y pasos en Jenkinsfile.create.
 - Limpiar referencias a macOS: README/ scripts locales (`run_local.sh`, `destroy_local.sh`) y variables que ya no aplican.
 - Endurecer SG de Windows: eliminar regla `windows_all_inbound` y ajustar CIDRs permitidos.
 - Automatizar arranque/seed de jobs en Jenkins (Job DSL o script init) para reducir pasos manuales.
 - Parametrización del Job de Jenkins para permitir otros repos 
+- Retirar el parámetro temporal `PUBLISH_ONLY` cuando ya no sea necesario saltar el build y sólo publicar.
