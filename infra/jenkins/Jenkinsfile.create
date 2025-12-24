@@ -249,7 +249,10 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
             def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/terraform_out.json"))
             env.WINDOWS_PUBLIC_IP = tfOut.windows_public_ip?.value ?: ''
             if (env.WINDOWS_PUBLIC_IP?.trim()) {
-              writeFile file: 'infra/terraform/windows_public_ip.txt', text: env.WINDOWS_PUBLIC_IP
+              // Guarda en el volumen compartido (/workspace) para que quede en host y contenedores
+              writeFile file: "${rootDir}/terraform/windows_public_ip.txt", text: env.WINDOWS_PUBLIC_IP
+              // Copia también al workspace del job por si se quiere archivar/inspeccionar
+              sh "mkdir -p ${env.WORKSPACE}/infra/terraform && cp ${rootDir}/terraform/windows_public_ip.txt ${env.WORKSPACE}/infra/terraform/windows_public_ip.txt"
             }
           }
         }
@@ -387,14 +390,35 @@ r = session.run_cmd(
         "C:\\MacrosPython.spec",
     ],
 )
-out = r.std_out.decode(errors="ignore").strip()
-err = r.std_err.decode(errors="ignore").strip()
-if out:
-    print(out)
-if err:
-    print(err, file=sys.stderr)
+stdout = r.std_out.decode(errors="ignore")
+stderr = r.std_err.decode(errors="ignore")
+if stderr:
+    print(stderr, file=sys.stderr)
+
+artifact_b64 = None
+artifact_name = "windows-dist.exe"
+for line in stdout.splitlines():
+    if line.startswith("ARTIFACT_NAME="):
+        val = line.split("=", 1)[1].strip()
+        if val:
+            artifact_name = val
+        continue
+    if line.startswith("ARTIFACT_B64="):
+        artifact_b64 = line.split("=", 1)[1].strip()
+        continue
+    print(line)
+
 if r.status_code != 0:
     raise SystemExit(f"PowerShell script failed ({r.status_code})")
+if not artifact_b64:
+    raise SystemExit("No se encontró ARTIFACT_B64 en la salida de win_build.ps1")
+
+out_dir = "/workspace/infra/artifacts"
+os.makedirs(out_dir, exist_ok=True)
+out_path = os.path.join(out_dir, artifact_name)
+with open(out_path, "wb") as fh:
+    fh.write(base64.b64decode(artifact_b64))
+print(f"Artefactos guardados en {out_path}")
 '''
             pyScript = pyScript.replace("{ps1_b64}", ps1B64).replace("{spec_b64}", specB64)
             def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(pyScript.getBytes("UTF-8"))
@@ -423,6 +447,17 @@ if r.status_code != 0:
                   WIN_IP="\$WIN_IP" WIN_PW="\$WIN_PW" REPO_URL="\$REPO_URL" REPO_REF="\$REPO_REF" python3 /tmp/build.py
                 '
             """
+            // Copia el artefacto al workspace de Jenkins para que archiveArtifacts lo encuentre
+            sh '''
+              set -euo pipefail
+              SRC=/workspace/infra/artifacts
+              DST=${WORKSPACE}/infra/artifacts
+              mkdir -p "$DST"
+              if compgen -G "$SRC/*" >/dev/null; then
+                cp -f "$SRC"/* "$DST"/
+              fi
+            '''
+            archiveArtifacts artifacts: 'infra/artifacts/*', fingerprint: true, allowEmptyArchive: false
           }
         }
       }
