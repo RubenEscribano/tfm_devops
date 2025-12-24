@@ -62,5 +62,33 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - jenkins_home:/var/jenkins_home
 
+  artifactory:
+    image: releases-docker.jfrog.io/jfrog/artifactory-oss:7.77.6
+    container_name: tfm-artifactory
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+      - "8082:8082"
+    ulimits:
+      nofile:
+        soft: 32000
+        hard: 32000
+    environment:
+      - JF_SHARED_NODE_ID=tfm-artifactory
+      - JF_PRODUCT_DATA_INTERNAL=/var/opt/jfrog/artifactory
+      - EXTRA_JAVA_OPTIONS=-Xms1g -Xmx4g
+      - JF_SHARED_SECURITY_BOOTSTRAPKEYSREADTIMEOUTSECS=600
+      - JF_ROUTER_TOPOLOGY_LOCAL_HEALTHCHECK_INTERVAL=10s
+      - JF_ROUTER_TOPOLOGY_LOCAL_HEALTHCHECK_UNHEALTHYTHRESHOLD=120
+    volumes:
+      - artifactory_data:/var/opt/jfrog/artifactory
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/router/api/v1/system/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 60
+      start_period: 180s
+
 volumes:
   jenkins_home:
+  artifactory_data:
