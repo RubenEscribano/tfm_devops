@@ -37,3 +37,10 @@ docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-apply/config.xml infra/jenkin
 ```bash
 docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-destroy/config.xml infra/jenkins/job-infra-destroy.xml
 ```
+
+## TODO (pendiente)
+- Añadir almacenamiento/publicación de artefactos (Artifactory/S3/CodeArtifact) y pasos en Jenkinsfile.create.
+- Limpiar referencias a macOS: README/ scripts locales (`run_local.sh`, `destroy_local.sh`) y variables que ya no aplican.
+- Endurecer SG de Windows: eliminar regla `windows_all_inbound` y ajustar CIDRs permitidos.
+- Dejar de versionar estados/outputs sensibles; documentar regeneración (`terraform_out.json`, `bootstrap_out.json`, `windows_public_ip.txt`).
+- Automatizar arranque/seed de jobs en Jenkins (Job DSL o script init) para reducir pasos manuales.
