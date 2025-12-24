@@ -17,6 +17,7 @@ pipeline {
 
   stages {
     stage('Detectar instancia existente') {
+      when { expression { !params.PUBLISH_ONLY } }
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -74,6 +75,7 @@ PY
     }
 
     stage('Verificar contenedores packer/terraform') {
+      when { expression { !params.PUBLISH_ONLY } }
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -89,7 +91,7 @@ PY
     }
 
     stage('Bootstrap') {
-      when { expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } }
+      when { allOf { expression { !params.PUBLISH_ONLY }; expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } } }
       steps {
         withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
           script {
@@ -136,7 +138,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
     }
 
     stage('Packer Windows') {
-      when { expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } }
+      when { allOf { expression { !params.PUBLISH_ONLY }; expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } } }
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -210,7 +212,7 @@ ami_users         = []
     }
 
     stage('Terraform Apply') {
-      when { expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } }
+      when { allOf { expression { !params.PUBLISH_ONLY }; expression { return !(env.WINDOWS_PUBLIC_IP?.trim()) } } }
       steps {
         withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
           script {
@@ -503,9 +505,7 @@ print(f"Artefactos guardados en {out_path}")
     }
 
     stage('Eliminar instancia Windows') {
-      when {
-        expression { return env.WINDOWS_INSTANCE_ID?.trim() }
-      }
+      when { allOf { expression { !params.PUBLISH_ONLY }; expression { return env.WINDOWS_INSTANCE_ID?.trim() } } }
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
