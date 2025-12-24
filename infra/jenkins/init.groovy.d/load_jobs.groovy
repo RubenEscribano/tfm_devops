@@ -28,17 +28,12 @@ def createPipelineJob(String name, String scriptPath, String token) {
   job.definition = defn
   println "Seed: creado job ${name} desde fichero ${scriptPath}"
 
-  if (token?.trim()) {
-    job.setAuthToken(BuildAuthorizationToken.create(token))
-    println "Seed: configurado token remoto para ${name}"
-  }
 
    // Parametrización visible en la UI (aunque ya estén en el Jenkinsfile)
   def params = [
     new StringParameterDefinition('REPO_URL', 'git@bitbucket.org:Pisof/macrospython.git', 'Repositorio Git a clonar (SSH/HTTPS)'),
     new StringParameterDefinition('REPO_REF', 'master', 'Rama/etiqueta/commit a construir'),
-    new StringParameterDefinition('WINDOWS_PUBLIC_IP', '', 'IP de la instancia Windows (solo si SKIP_INFRA=true)'),
-    new hudson.model.BooleanParameterDefinition('SKIP_INFRA', false, 'Saltar Bootstrap/Packer/Terraform si ya tienes WINDOWS_PUBLIC_IP')
+    new hudson.model.BooleanParameterDefinition('PUBLISH_ONLY', true, 'Saltar a la fase de publicación, sin construir' )
   ]
    job.addProperty(new ParametersDefinitionProperty(params))
 
@@ -57,8 +52,8 @@ def createPipelineJob(String name, String scriptPath, String token) {
   job.save()
 }
 
-def tokenApply   = System.getenv('INFRA_APPLY_TOKEN')   ?: 'infra-apply-token'
-def tokenDestroy = System.getenv('INFRA_DESTROY_TOKEN') ?: 'infra-destroy-token'
+def tokenApply   = System.getenv('INFRA_APPLY_TOKEN')   ?: 'infra_apply_token'
+def tokenDestroy = System.getenv('INFRA_DESTROY_TOKEN') ?: 'infra_destroy_token'
 
-createPipelineJob("infra-apply", "infra/jenkins/Jenkinsfile.create", tokenApply)
-createPipelineJob("infra-destroy", "infra/jenkins/Jenkinsfile.destroy", tokenDestroy)
+createPipelineJob("infra_apply", "infra/jenkins/Jenkinsfile.create", tokenApply)
+createPipelineJob("infra_destroy", "infra/jenkins/Jenkinsfile.destroy", tokenDestroy)

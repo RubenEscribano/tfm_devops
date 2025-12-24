@@ -5,7 +5,7 @@ import jenkins.security.ApiTokenProperty
 def userId = System.getenv('JENKINS_ADMIN_USER') ?: 'admin'
 def apiToken = System.getenv('JENKINS_ADMIN_API_TOKEN')
 if (!apiToken) {
-  println "seed-admin-api-token: no hay JENKINS_ADMIN_API_TOKEN, se omite"
+  println "seed_admin_api_token: no hay JENKINS_ADMIN_API_TOKEN, se omite"
   return
 }
 
@@ -13,12 +13,12 @@ def user = User.get(userId, true)
 def prop = user.getProperty(ApiTokenProperty.class)
 def store = prop.tokenStore
 
-def existing = store.getTokenList().find { it.plainValue == apiToken || it.name == 'seed-admin-token' }
+def existing = store.getTokenList().find { it.plainValue == apiToken || it.name == 'seed_admin_token' }
 if (existing) {
-  println "seed-admin-api-token: token ya presente para ${userId}"
+  println "seed_admin_api_token: token ya presente para ${userId}"
   return
 }
 
-store.addFixedNewToken('seed-admin-token', apiToken)
+store.addFixedNewToken('seed_admin_token', apiToken)
 user.save()
-println "seed-admin-api-token: token configurado para ${userId}"
+println "seed_admin_api_token: token configurado para ${userId}"
