@@ -447,17 +447,16 @@ print(f"Artefactos guardados en {out_path}")
                   WIN_IP="\$WIN_IP" WIN_PW="\$WIN_PW" REPO_URL="\$REPO_URL" REPO_REF="\$REPO_REF" python3 /tmp/build.py
                 '
             """
-            // Copia el artefacto al workspace de Jenkins para que archiveArtifacts lo encuentre
-            sh '''
+            // Copia artefactos del volumen compartido al workspace de Jenkins antes de archivarlos
+            sh """
               set -euo pipefail
               SRC=/workspace/infra/artifacts
-              DST=${WORKSPACE}/infra/artifacts
-              mkdir -p "$DST"
-              if compgen -G "$SRC/*" >/dev/null; then
-                cp -f "$SRC"/* "$DST"/
-              fi
-            '''
-            archiveArtifacts artifacts: 'infra/artifacts/*', fingerprint: true, allowEmptyArchive: false
+              DST=${WORKSPACE}
+              mkdir -p "\$DST"
+              cp -f "\$SRC"/* "\$DST"/
+              ls -l "\$DST"
+            """
+            archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
           }
         }
       }

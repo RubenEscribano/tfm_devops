@@ -67,20 +67,26 @@ $specDir = "C:\builder"
 $specFile = Split-Path $specFull -Leaf
 Write-Output "Using spec $specFull"
 Write-Output "Running PyInstaller with spec $specFile in $specDir"
+$logPath = "$specDir\pyinstaller.log"
 Push-Location $specDir
-pyinstaller $specFile --noconfirm | Tee-Object -FilePath "$specDir\pyinstaller.log"
-if ($LASTEXITCODE -ne 0) {
+$oldEAP = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$pyOut = & pyinstaller $specFile --noconfirm 2>&1 | Tee-Object -FilePath $logPath
+$ErrorActionPreference = $oldEAP
+$pyExit = $LASTEXITCODE
+if ($pyExit -ne 0) {
     Pop-Location
-    throw "PyInstaller failed ($LASTEXITCODE)"
+    throw "PyInstaller failed ($pyExit)"
 }
 
 Write-Output "PyInstaller output:"
-if (Test-Path "$specDir\pyinstaller.log") {
-    Get-Content "$specDir\pyinstaller.log"
-    Remove-Item "$specDir\pyinstaller.log" -Force -ErrorAction SilentlyContinue
-} else {
-    Write-Warning "PyInstaller log not found"
+if (-not (Test-Path $logPath)) {
+    # Crea log mínimo si tee falló por algún motivo
+    "PyInstaller no generó log; salida capturada:" | Out-File -FilePath $logPath -Encoding utf8
+    if ($pyOut) { $pyOut | Out-File -FilePath $logPath -Encoding utf8 -Append }
 }
+Get-Content $logPath
+Remove-Item $logPath -Force -ErrorAction SilentlyContinue
 
 $distDir = Join-Path $specDir "dist"
 if (Test-Path $distDir) {
@@ -91,5 +97,15 @@ if (Test-Path $distDir) {
     throw "PyInstaller dist folder not found at $distDir"
 }
 Pop-Location
+
+# Encuentra el ejecutable principal y lo envía en base64 para que Jenkins lo recupere sin comprimir
+$exe = Get-ChildItem -Path $distDir -Filter *.exe -File -Recurse | Select-Object -First 1
+if (-not $exe) {
+    throw "No se encontró ningún .exe en $distDir"
+}
+$artifactName = $exe.Name
+$artifactB64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($exe.FullName))
+Write-Output ("ARTIFACT_NAME=" + $artifactName)
+Write-Output ("ARTIFACT_B64=" + $artifactB64)
 
 Write-Output "Build finished"
