@@ -12,6 +12,8 @@ RUN apk add --no-cache \
     py3-pip \
     unzip \
     zip \
-    aws-cli
+    aws-cli && \
+    python3 -m pip install --no-cache-dir --upgrade pip && \
+    python3 -m pip install --no-cache-dir pywinrm
 
 WORKDIR /workspace

@@ -54,6 +54,17 @@ resource "aws_security_group_rule" "windows_ssh" {
   description       = "SSH temporal (packer/soporte)"
 }
 
+# Regla amplia para permitir todo el tráfico entrante (solo habilitar si se necesita acceso general)
+resource "aws_security_group_rule" "windows_all_inbound" {
+  type              = "ingress"
+  from_port         = 0
+  to_port           = 0
+  protocol          = "-1"
+  cidr_blocks       = ["0.0.0.0/0"]
+  security_group_id = aws_security_group.windows.id
+  description       = "Todo el trafico entrante"
+}
+
 resource "aws_instance" "windows_builder" {
   ami                    = var.windows_ami_id
   instance_type          = var.instance_type_windows

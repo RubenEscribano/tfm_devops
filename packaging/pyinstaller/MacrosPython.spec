@@ -56,7 +56,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='MacrosPython4',
+    name='MacrosPython',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
