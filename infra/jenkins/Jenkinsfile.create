@@ -248,6 +248,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
             '''
             def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/terraform_out.json"))
             env.WINDOWS_PUBLIC_IP = tfOut.windows_public_ip?.value ?: ''
+            env.WINDOWS_INSTANCE_ID = tfOut.windows_instance_id?.value ?: ''
             if (env.WINDOWS_PUBLIC_IP?.trim()) {
               // Guarda en el volumen compartido (/workspace) para que quede en host y contenedores
               writeFile file: "${rootDir}/terraform/windows_public_ip.txt", text: env.WINDOWS_PUBLIC_IP
@@ -447,17 +448,38 @@ print(f"Artefactos guardados en {out_path}")
                   WIN_IP="\$WIN_IP" WIN_PW="\$WIN_PW" REPO_URL="\$REPO_URL" REPO_REF="\$REPO_REF" python3 /tmp/build.py
                 '
             """
-            // Copia el artefacto al workspace de Jenkins para que archiveArtifacts lo encuentre
-            sh '''
+            // Copia artefactos del volumen compartido al workspace de Jenkins antes de archivarlos
+            sh """
               set -euo pipefail
               SRC=/workspace/infra/artifacts
-              DST=${WORKSPACE}/infra/artifacts
-              mkdir -p "$DST"
-              if compgen -G "$SRC/*" >/dev/null; then
-                cp -f "$SRC"/* "$DST"/
-              fi
+              DST=${WORKSPACE}
+              mkdir -p "\$DST"
+              cp -f "\$SRC"/* "\$DST"/
+              ls -l "\$DST"
+            """
+            archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
+          }
+        }
+      }
+    }
+
+    stage('Eliminar instancia Windows') {
+      when {
+        expression { return env.WINDOWS_INSTANCE_ID?.trim() }
+      }
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+        ]) {
+          script {
+            sh '''
+              set -euo pipefail
+              cd /workspace/infra/containers
+              docker compose exec terraform sh -c "
+                set -euo pipefail
+                aws ec2 terminate-instances --instance-ids '${WINDOWS_INSTANCE_ID}' --region '${AWS_REGION}'
+              "
             '''
-            archiveArtifacts artifacts: 'infra/artifacts/*', fingerprint: true, allowEmptyArchive: false
           }
         }
       }
