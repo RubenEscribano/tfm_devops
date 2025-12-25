@@ -20,6 +20,11 @@
    - Username: `git`
    - Private Key: pega tu clave privada que tenga acceso al repo.
 
+5. **Credencial Username with password para Artifactory**  
+Crear la credencial `artifactory-admin` (Username with password) con el usuario y contraseña de Artifactory:
+   - Usuario:
+   - Password:
+
 ## Copiar scriptApproval.xml desde el contenedor
 
 Ejecuta desde tu máquina:

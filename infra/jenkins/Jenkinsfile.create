@@ -6,9 +6,9 @@ pipeline {
   }
 
   parameters {
-    string(name: 'REPO_URL', defaultValue: '', description: 'Repositorio Git a clonar (https://...)')
+    string(name: 'REPO_URL', defaultValue: 'git@bitbucket.org:Pisof/macrospython.git', description: 'Repositorio Git a clonar (https://...)')
     string(name: 'REPO_REF', defaultValue: 'master', description: 'Rama/etiqueta/commit a construir')
-    booleanParam(name: 'PUBLISH_ONLY', defaultValue: false, description: 'Saltar build y publicar un .exe ya generado')
+    booleanParam(name: 'PUBLISH_ONLY', defaultValue: true, description: 'Saltar build y publicar un .exe ya generado')
   }
 
   environment {
@@ -264,9 +264,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
     }
 
     stage('Build App (Windows)') {
-      when {
-        expression { return !params.PUBLISH_ONLY && params.REPO_URL?.trim() }
-      }
+      when { allOf { expression { !params.PUBLISH_ONLY }; expression { return params.REPO_URL?.trim() } } }
       steps {
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -466,43 +464,45 @@ print(f"Artefactos guardados en {out_path}")
       }
     }
 
-  stage('Publicar en Artifactory') {
-    when {
-      expression {
-        if (params.PUBLISH_ONLY) { return true }
-        def hasExe = sh(script: "ls ${env.WORKSPACE}/*.exe 2>/dev/null | head -1", returnStdout: true).trim()
-        return hasExe
+    stage('Publicar en Artifactory') {
+      when {
+        expression {
+          if (params.PUBLISH_ONLY) return true
+          def hasExe = sh(script: "ls ${env.WORKSPACE}/*.exe 2>/dev/null | head -1", returnStdout: true).trim()
+          return hasExe
+        }
       }
-    }
-    steps {
-      withCredentials([
-        usernamePassword(credentialsId: 'artifactory-admin', passwordVariable: 'ARTIFACTORY_PASS', usernameVariable: 'ARTIFACTORY_USER')
-      ]) {
-        script {
-          if (params.PUBLISH_ONLY) {
-            sh """
-              set -euo pipefail
-              SRC=/workspace/infra/artifacts
-              mkdir -p ${env.WORKSPACE}
-              cp -f \$SRC/*.exe ${env.WORKSPACE}/
-            """
-          }
-          def artUrl = "http://artifactory:8081/artifactory"
-          def repo = "generic-local"
-          def exePath = sh(script: "ls ${env.WORKSPACE}/*.exe | head -1", returnStdout: true).trim()
-          if (!exePath) {
-            error "No se encontró artefacto .exe en el workspace para publicar"
+      steps {
+        withCredentials([
+          usernamePassword(credentialsId: 'artifactory-admin', passwordVariable: 'ARTIFACTORY_PASS', usernameVariable: 'ARTIFACTORY_USER')
+        ]) {
+          script {
+            if (params.PUBLISH_ONLY) {
+              sh """
+                set -euo pipefail
+                SRC=/workspace/infra/artifacts
+                mkdir -p ${env.WORKSPACE}
+                cp -f \$SRC/*.exe ${env.WORKSPACE}/
+              """
+              archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
+
             }
-            def artifactName = exePath.tokenize('/').last()
-            sh """
-              set -euo pipefail
-              curl -sSf -u "${ARTIFACTORY_USER}:${ARTIFACTORY_PASS}" -T "${exePath}" "${artUrl}/${repo}/${artifactName}"
-            """
-            echo "Artefacto publicado en ${artUrl}/${repo}/${artifactName}"
+            def artUrl = "http://artifactory:8081/artifactory"
+            def repo = "generic-local"
+            def exePath = sh(script: "ls ${env.WORKSPACE}/*.exe | head -1", returnStdout: true).trim()
+            if (!exePath) {
+              error "No se encontró artefacto .exe en el workspace para publicar"
+              }
+              def artifactName = exePath.tokenize('/').last()
+              sh """
+                set -euo pipefail
+                curl -sSf -u "${ARTIFACTORY_USER}:${ARTIFACTORY_PASS}" -T "${exePath}" "${artUrl}/${repo}/${artifactName}"
+              """
+              echo "Artefacto publicado en ${artUrl}/${repo}/${artifactName}"
+            }
           }
         }
       }
-    }
 
     stage('Eliminar instancia Windows') {
       when { allOf { expression { !params.PUBLISH_ONLY }; expression { return env.WINDOWS_INSTANCE_ID?.trim() } } }

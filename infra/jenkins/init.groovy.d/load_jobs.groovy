@@ -35,7 +35,9 @@ def createPipelineJob(String name, String scriptPath, String token) {
     new StringParameterDefinition('REPO_REF', 'master', 'Rama/etiqueta/commit a construir'),
     new hudson.model.BooleanParameterDefinition('PUBLISH_ONLY', true, 'Saltar a la fase de publicación, sin construir' )
   ]
-   job.addProperty(new ParametersDefinitionProperty(params))
+  if name != 'infra_destroy' {
+     job.addProperty(new ParametersDefinitionProperty(params))
+  }
 
   // Autoaprueba el script para evitar pending approvals tras down -v
   try {
