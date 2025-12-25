@@ -488,7 +488,7 @@ print(f"Artefactos guardados en {out_path}")
 
             }
             def artUrl = "http://artifactory:8081/artifactory"
-            def repo = "generic-local"
+            def repo = "MacrosPython"
             def exePath = sh(script: "ls ${env.WORKSPACE}/*.exe | head -1", returnStdout: true).trim()
             if (!exePath) {
               error "No se encontró artefacto .exe en el workspace para publicar"
