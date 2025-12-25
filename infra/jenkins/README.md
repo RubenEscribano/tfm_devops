@@ -22,8 +22,15 @@
 
 5. **Credencial Username with password para Artifactory**  
 Crear la credencial `artifactory-admin` (Username with password) con el usuario y contraseña de Artifactory:
-   - Usuario:
-   - Password:
+   - Usuario: `admin`
+   - Password: `password`
+   
+   **IMPORTANTE:** El repositorio `MacrosPython` debe existir en Artifactory. Créalo manualmente:
+   1. Accede a http://localhost:8081 (admin/password)
+   2. Administration → Repositories → Add Repository
+   3. Local Repository → Generic
+   4. Repository Key: `MacrosPython`
+   5. Click "Create Local Repository"
 
 ## Copiar scriptApproval.xml desde el contenedor
 
@@ -47,8 +54,9 @@ docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-destroy/config.xml infra/jenk
 ## Artifactory local
 - Se añadió el contenedor `artifactory` en `infra/containers/docker-compose.yml` (puerto 8081, datos en volumen `artifactory_data`).
 - Arranca junto con el resto de servicios con `docker compose up -d` en `infra/containers`.
-- El pipeline publica el `.exe` en `http://artifactory:8081/artifactory/generic-local/` usando credencial Jenkins `artifactory-admin` (user/pass).
-- El artefacto se copia al workspace del job y se archiva; verifica que el contenedor esté levantado y la credencial exista.
+- El pipeline publica el `.exe` en `http://artifactory:8081/artifactory/MacrosPython/` usando credencial Jenkins `artifactory-admin` (admin/password).
+- **IMPORTANTE:** El repositorio `MacrosPython` debe crearse manualmente en la UI de Artifactory (ver punto 5 arriba).
+- El artefacto se copia al workspace del job y se archiva; verifica que el contenedor esté levantado, la credencial exista y el repositorio esté creado.
 
 ## TODO (pendiente)
 - Limpiar referencias a macOS: README/ scripts locales (`run_local.sh`, `destroy_local.sh`) y variables que ya no aplican.
