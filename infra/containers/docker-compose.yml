@@ -62,5 +62,62 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - jenkins_home:/var/jenkins_home
 
+  postgres:
+    image: postgres:15-alpine
+    container_name: tfm-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=artifactory
+      - POSTGRES_PASSWORD=artifactory_postgres
+      - POSTGRES_DB=artifactory
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artifactory -d artifactory"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  artifactory:
+    image: releases-docker.jfrog.io/jfrog/artifactory-oss:7.77.6
+    container_name: tfm-artifactory
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+      - "8082:8082"
+    ulimits:
+      nofile:
+        soft: 32000
+        hard: 32000
+    environment:
+      - EXTRA_JAVA_OPTIONS=-Xms512m -Xmx2g
+      - JF_SHARED_NODE_ID=tfm-artifactory
+      - JF_PRODUCT_DATA_INTERNAL=/var/opt/jfrog/artifactory
+      - JF_SHARED_DATABASE_TYPE=postgresql
+      - JF_SHARED_DATABASE_HOST=postgres
+      - JF_SHARED_DATABASE_PORT=5432
+      - JF_SHARED_DATABASE_USERNAME=artifactory
+      - JF_SHARED_DATABASE_PASSWORD=artifactory_postgres
+      - JF_SHARED_DATABASE_DB_NAME=artifactory
+      - JF_SHARED_SECURITY_BOOTSTRAPKEYSREADTIMEOUTSECS=600
+      - JF_ROUTER_TOPOLOGY_LOCAL_HEALTHCHECK_INTERVAL=10s
+      - JF_ROUTER_TOPOLOGY_LOCAL_HEALTHCHECK_UNHEALTHYTHRESHOLD=240
+      - JF_SHARED_SECURITY_MASTERKEY=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+    volumes:
+      - artifactory_data:/var/opt/jfrog/artifactory
+      - ./system.yaml:/var/opt/jfrog/artifactory/etc/system.yaml
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/router/api/v1/system/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 60
+      start_period: 300s
+
 volumes:
   jenkins_home:
+  artifactory_data:
+  postgres_data:

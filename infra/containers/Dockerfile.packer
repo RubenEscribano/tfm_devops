@@ -1,6 +1,5 @@
 FROM hashicorp/packer:1.10
 
-# Herramientas adicionales necesarias para el flujo actual
 RUN apk add --no-cache \
     bash \
     curl \
@@ -13,7 +12,7 @@ RUN apk add --no-cache \
     unzip \
     zip \
     aws-cli && \
-    python3 -m pip install --no-cache-dir --upgrade pip && \
-    python3 -m pip install --no-cache-dir pywinrm
+    python3 -m pip install --no-cache-dir --break-system-packages --upgrade pip && \
+    python3 -m pip install --no-cache-dir --break-system-packages pywinrm
 
 WORKDIR /workspace

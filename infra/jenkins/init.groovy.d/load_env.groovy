@@ -13,7 +13,7 @@ import java.nio.file.Paths
 
 def envPath = Paths.get("/workspace/infra/.env")
 if (!Files.exists(envPath)) {
-  println "load-env: no se encontró /workspace/infra/.env, omitido"
+  println "load:env: no se encontró /workspace/infra/.env, omitido"
   return
 }
 
@@ -37,9 +37,9 @@ if (ak && sk) {
   }
   if (existingAws == null) {
     store.addCredentials(Domain.global(), new AWSCredentialsImpl(CredentialsScope.GLOBAL, "aws-credentials", ak, sk, null))
-    println "load-env: creada credencial aws-credentials"
+    println "load_env: creada credencial aws-credentials"
   } else {
-    println "load-env: credencial aws-credentials ya existe, no se modifica"
+    println "load_env: credencial aws-credentials ya existe, no se modifica"
   }
 }
 
@@ -50,9 +50,9 @@ if (winrm) {
   }
   if (existingWinrm == null) {
     store.addCredentials(Domain.global(), new StringCredentialsImpl(CredentialsScope.GLOBAL, "winrm-password", "WinRM password", Secret.fromString(winrm)))
-    println "load-env: creada credencial winrm-password"
+    println "load_env: creada credencial winrm-password"
   } else {
-    println "load-env: credencial winrm-password ya existe, no se modifica"
+    println "load_env: credencial winrm-password ya existe, no se modifica"
   }
 }
 
@@ -73,4 +73,4 @@ def envVars = prop.envVars
   }
 }
 j.save()
-println "load-env: variables globales establecidas desde .env"
+println "load_env: variables globales establecidas desde .env"

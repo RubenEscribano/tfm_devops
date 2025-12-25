@@ -1,0 +1,15 @@
+## JFROG ARTIFACTORY SYSTEM CONFIGURATION FILE
+configVersion: 1
+shared:
+    security:
+        joinKey: "af9613.aesgcm256.a-T3QaYD8AUNoC9a238oHROH0F9nYhjfWgLezpMl5lQp2_RYVTow8vdEvjRPHlqsnrbwu6yiJ5st-c0L"
+    database:
+        type: postgresql
+        driver: org.postgresql.Driver
+        url: "jdbc:postgresql://postgres:5432/artifactory"
+        username: artifactory
+        password: af9613.aesgcm256.iguP_RAa32TI2QscXJJ3NeKgKyknCM9z7nIDkuaZshF7WzFvFfiKapTSM_2PQpF0
+artifactory:
+    admin:
+        username: admin
+        password: af9613.aesgcm256.wCgQwguDrxTyT_eq-Sz9cXN37AF1Tswb2q_EfBUvfwN0

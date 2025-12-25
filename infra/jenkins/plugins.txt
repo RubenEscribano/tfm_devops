@@ -9,3 +9,6 @@ aws-credentials
 locale
 dark-theme
 pipeline-stage-view
+ssh-credentials
+credentials
+ssh-agent
