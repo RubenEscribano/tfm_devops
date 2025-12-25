@@ -56,3 +56,4 @@ docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-destroy/config.xml infra/jenk
 - Automatizar arranque/seed de jobs en Jenkins (Job DSL o script init) para reducir pasos manuales.
 - Parametrización del Job de Jenkins para permitir otros repos 
 - Retirar el parámetro temporal `PUBLISH_ONLY` cuando ya no sea necesario saltar el build y sólo publicar.
+- Automatizar creacion del repo de Artifactory -> solo version PRO
