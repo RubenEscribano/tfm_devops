@@ -1,0 +1,58 @@
+@startuml
+title Pipeline CI/CD Multiplataforma – Secuencia
+
+actor Developer
+participant Bitbucket
+participant Jenkins
+participant Terraform
+participant Packer
+participant AWS
+participant Windows_VM
+participant macOS_Agent
+participant Artifactory
+
+Developer -> Bitbucket: Push / Merge
+Bitbucket -> Jenkins: Webhook de activación
+Jenkins -> Jenkins: Registrar inicio del pipeline 
+
+== Windows Build ==
+Jenkins -> Terraform: terraform apply (bootstrap red / SG / key)
+Terraform -> AWS: Crear VPC + subnet + SG bootstrap
+AWS --> Terraform: Recursos bootstrap creados
+Terraform --> Jenkins: Outputs VPC/subnet/SG/key
+
+Jenkins -> Packer: Reutilizar AMI existente? (leer windows_ami_id.txt / AMI más reciente)
+Packer -> AWS: (si no hay AMI válida) Crear VM temporal y construir AMI
+AWS --> Packer: AMI Windows disponible
+Packer --> Jenkins: WINDOWS_AMI_ID
+
+Jenkins -> Terraform: terraform apply (Windows builder)
+Terraform -> AWS: Crear instancia Windows con AMI
+AWS --> Terraform: windows_instance_id + public_ip
+Terraform --> Jenkins: WINDOWS_PUBLIC_IP / INSTANCE_ID
+
+Jenkins -> Windows_VM: Ejecutar script vía WinRM
+Windows_VM -> Windows_VM: Clone Repo (SSH Bitbucket)
+Windows_VM -> Windows_VM: Build .exe (PyInstaller)
+Windows_VM --> Jenkins: Artefacto .exe (base64) + logs
+Jenkins -> Jenkins: Archivar/stash artefacto Windows
+
+Jenkins -> AWS: Terminate windows_instance_id
+AWS --> Jenkins: Instancia Windows destruida
+
+== macOS Build (secuencial, agente local) ==
+Jenkins -> macOS_Agent: Ejecutar script vía SSH
+macOS_Agent -> macOS_Agent: macOS: Clone Repo (SSH Bitbucket)
+macOS_Agent -> macOS_Agent: macOS: Build .app (PyInstaller)
+macOS_Agent --> Jenkins: Artefacto MacrosPython.app.tar.gz
+Jenkins -> Jenkins: Archivar/stash artefacto macOS
+
+== Publicación ==
+Jenkins -> Jenkins: Unstash artefactos
+Jenkins -> Artifactory: Subir *.exe y *.app.tar.gz
+Artifactory --> Jenkins: Confirmación subida
+
+== Final ==
+Jenkins --> Developer: Build completado
+
+@enduml

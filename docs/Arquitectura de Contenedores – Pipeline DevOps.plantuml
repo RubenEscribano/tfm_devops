@@ -1,0 +1,41 @@
+@startuml
+title Arquitectura de Contenedores – Pipeline DevOps
+
+node "Host local\n(Docker Engine)" {
+    node "Contenedor Jenkins" as jenkins {
+        artifact "Jenkins\n(servicio CI/CD)" as j_art
+    }
+
+    node "Contenedor Artifactory OSS" as artifactory {
+        artifact "Artifactory\nRepositorio de binarios" as a_art
+    }
+
+    node "Contenedor Terraform" as tf {
+        artifact "Terraform CLI" as tf_cli
+    }
+
+    node "Contenedor Packer" as pk {
+        artifact "Packer CLI" as pk_cli
+    }
+}
+
+node "Proveedor Cloud (AWS)" as aws {
+    node "Máquinas efímeras" {
+        node "Windows_VM" as winvm {
+            artifact "Entorno de compilación\nPyInstaller Windows" as win_comp
+        }
+    }
+}
+
+node "Agente Local macOS" as macagent {
+    artifact "Entorno de compilación\nPyInstaller macOS" as mac_comp
+}
+
+jenkins --> tf : terraform apply/destroy (Windows)
+jenkins --> pk : packer build (AMI Windows)
+tf --> aws : Crear/Destruir VM Windows
+jenkins --> winvm : Ejecutar build PyInstaller vía WinRM
+jenkins .. macagent : Ejecuta stages macOS
+artifactory <- jenkins : Publicación artefactos (.exe, .app.tar.gz)
+
+@enduml
