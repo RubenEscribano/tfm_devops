@@ -33,22 +33,12 @@ def createPipelineJob(String name, String scriptPath, String token) {
   def params = [
     new StringParameterDefinition('REPO_URL', 'git@bitbucket.org:Pisof/macrospython.git', 'Repositorio Git a clonar (SSH/HTTPS)'),
     new StringParameterDefinition('REPO_REF', 'master', 'Rama/etiqueta/commit a construir'),
-    new hudson.model.BooleanParameterDefinition('PUBLISH_ONLY', true, 'Saltar a la fase de publicación, sin construir' )
+    new hudson.model.BooleanParameterDefinition('PUBLISH_ONLY', false, 'Saltar build y publicar artefactos ya generados'),
+    new hudson.model.BooleanParameterDefinition('BUILD_WINDOWS', true, 'Compilar artefacto Windows'),
+    new hudson.model.BooleanParameterDefinition('BUILD_MACOS', true, 'Compilar artefacto macOS')
   ]
-  if name != 'infra_destroy' {
+  if (name != 'infra_destroy') {
      job.addProperty(new ParametersDefinitionProperty(params))
-  }
-
-  // Autoaprueba el script para evitar pending approvals tras down -v
-  try {
-    def hash = ScriptApproval.hash(scriptFile.text)
-    def sa = ScriptApproval.get()
-    sa.approveScript(hash)
-    sa.getPendingScriptApprovals().each { p -> sa.approveScript(p.hash) }
-    sa.save()
-    println "Seed: script ${scriptPath} autoaprobado (hash ${hash})"
-  } catch (Exception e) {
-    println "Seed: no se pudo autoaprobar ${scriptPath}: ${e.message}"
   }
 
   job.save()
