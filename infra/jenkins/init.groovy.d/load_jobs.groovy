@@ -34,7 +34,7 @@ def createPipelineJob(String name, String scriptPath, String token) {
     new StringParameterDefinition('REPO_URL', 'git@bitbucket.org:Pisof/macrospython.git', 'Repositorio Git a clonar (SSH/HTTPS)'),
     new StringParameterDefinition('REPO_REF', 'master', 'Rama/etiqueta/commit a construir'),
     new hudson.model.BooleanParameterDefinition('PUBLISH_ONLY', false, 'Saltar build y publicar artefactos ya generados'),
-    new hudson.model.BooleanParameterDefinition('BUILD_WINDOWS', false, 'Compilar artefacto Windows'),
+    new hudson.model.BooleanParameterDefinition('BUILD_WINDOWS', true, 'Compilar artefacto Windows'),
     new hudson.model.BooleanParameterDefinition('BUILD_MACOS', true, 'Compilar artefacto macOS')
   ]
   if (name != 'infra_destroy') {

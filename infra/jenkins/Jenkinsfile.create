@@ -10,7 +10,7 @@ pipeline {
     string(name: 'REPO_URL', defaultValue: 'git@bitbucket.org:Pisof/macrospython.git', description: 'Repositorio Git a clonar')
     string(name: 'REPO_REF', defaultValue: 'master', description: 'Rama/etiqueta/commit a construir')
     booleanParam(name: 'PUBLISH_ONLY', defaultValue: false, description: 'Saltar build y publicar artefactos ya generados')
-    booleanParam(name: 'BUILD_WINDOWS', defaultValue: false, description: 'Compilar artefacto Windows')
+    booleanParam(name: 'BUILD_WINDOWS', defaultValue: true, description: 'Compilar artefacto Windows')
     booleanParam(name: 'BUILD_MACOS', defaultValue: true, description: 'Compilar artefacto macOS')
   }
 
@@ -123,18 +123,34 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
                       cd /workspace/infra
                       if [ -f .env ]; then set -a && . ./.env && set +a; fi
                       cd containers
-                      docker compose exec terraform sh -c "
-                        set -euo pipefail
-                        cd /workspace/infra
-                        terraform -chdir=bootstrap init
-                        terraform -chdir=bootstrap apply -auto-approve \
-                          -var \"region=${AWS_REGION}\" \
-                          -var \"vpc_cidr=${BOOTSTRAP_VPC_CIDR}\" \
-                          -var \"public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}\" \
-                          -var \"key_name=${KEY_NAME}\" \
-                          -var \"public_key_path=${PUBLIC_KEY_PATH}\" \
-                          -var-file=/workspace/infra/tmp_allowed.tfvars
-                      "
+
+                      # Ejecuta bootstrap dentro del contenedor terraform con variables de entorno explícitas
+                      docker compose exec \
+                        -e AWS_REGION="${AWS_REGION}" \
+                        -e BOOTSTRAP_VPC_CIDR="${BOOTSTRAP_VPC_CIDR}" \
+                        -e BOOTSTRAP_PUBLIC_SUBNET_CIDR="${BOOTSTRAP_PUBLIC_SUBNET_CIDR}" \
+                        -e KEY_NAME="${KEY_NAME}" \
+                        -e PUBLIC_KEY_PATH="${PUBLIC_KEY_PATH}" \
+                        terraform sh -s <<'EOS'
+set -euo pipefail
+cd /workspace/infra
+
+# Si la key pair ya existe, elimínala para evitar el error InvalidKeyPair.Duplicate y recrearla desde el public_key_path
+if aws ec2 describe-key-pairs --key-names "${KEY_NAME}" --region "${AWS_REGION}" >/dev/null 2>&1; then
+  echo "Key pair ${KEY_NAME} ya existe; se elimina para recrearla desde el public_key_path"
+  aws ec2 delete-key-pair --key-name "${KEY_NAME}" --region "${AWS_REGION}" >/dev/null 2>&1 || true
+fi
+
+terraform -chdir=bootstrap init
+terraform -chdir=bootstrap apply -auto-approve \
+  -var "region=${AWS_REGION}" \
+  -var "vpc_cidr=${BOOTSTRAP_VPC_CIDR}" \
+  -var "public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}" \
+  -var "key_name=${KEY_NAME}" \
+  -var "public_key_path=${PUBLIC_KEY_PATH}" \
+  -var-file=/workspace/infra/tmp_allowed.tfvars
+EOS
+
                       docker compose exec terraform sh -c "cd /workspace/infra/bootstrap && terraform output -json" > ../bootstrap_out.json
                     '''
                     def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/bootstrap_out.json"))
@@ -436,37 +452,40 @@ print(f"Artefactos guardados en {out_path}")
                     def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(pyScript.getBytes("UTF-8"))
 
                     echo "Usando instancia Windows ${env.WINDOWS_PUBLIC_IP} para build de ${repoUrl}@${repoRef}"
-                    sh """
-                      set -euo pipefail
-                      cd ${rootDir}/containers
-                      SSH_KEY_B64='${sshKeyB64}'
-                      PY_SCRIPT_B64='${pyScriptB64}'
-                      WIN_IP='${env.WINDOWS_PUBLIC_IP}'
-                      WIN_PW='${WINRM_PASSWORD}'
-                      REPO_URL='${repoUrl}'
-                      REPO_REF='${repoRef}'
-                      docker compose exec \
-                        -e SSH_KEY_B64="$SSH_KEY_B64" \
-                        -e PY_SCRIPT_B64="$PY_SCRIPT_B64" \
-                        -e WIN_IP="$WIN_IP" \
-                        -e WIN_PW="$WIN_PW" \
-                        -e REPO_URL="$REPO_URL" \
-                        -e REPO_REF="$REPO_REF" \
-                        packer sh -c '
-                          set -euo pipefail
-                          echo "$SSH_KEY_B64" | base64 -d > /tmp/ssh_key
-                          echo "$PY_SCRIPT_B64" | base64 -d > /tmp/build.py
-                          WIN_IP="$WIN_IP" WIN_PW="$WIN_PW" REPO_URL="$REPO_URL" REPO_REF="$REPO_REF" python3 /tmp/build.py
-                        '
-                    """
-                    sh """
-                      set -euo pipefail
-                      SRC=/workspace/infra/artifacts
-                      DST=${WORKSPACE}
-                      mkdir -p "$DST"
-                      cp -f "$SRC"/* "$DST"/
-                      ls -l "$DST"
-                    """
+                    withEnv([
+                      "SSH_KEY_B64=${sshKeyB64}",
+                      "PY_SCRIPT_B64=${pyScriptB64}",
+                      "WIN_IP=${env.WINDOWS_PUBLIC_IP}",
+                      "WIN_PW=${WINRM_PASSWORD}",
+                      "REPO_URL=${repoUrl}",
+                      "REPO_REF=${repoRef}"
+                    ]) {
+                      sh '''
+                        set -euo pipefail
+                        cd /workspace/infra/containers
+                        docker compose exec \
+                          -e SSH_KEY_B64="$SSH_KEY_B64" \
+                          -e PY_SCRIPT_B64="$PY_SCRIPT_B64" \
+                          -e WIN_IP="$WIN_IP" \
+                          -e WIN_PW="$WIN_PW" \
+                          -e REPO_URL="$REPO_URL" \
+                          -e REPO_REF="$REPO_REF" \
+                          packer sh -c "
+                            set -euo pipefail
+                            echo \"$SSH_KEY_B64\" | base64 -d > /tmp/ssh_key
+                            echo \"$PY_SCRIPT_B64\" | base64 -d > /tmp/build.py
+                            WIN_IP=\"$WIN_IP\" WIN_PW=\"$WIN_PW\" REPO_URL=\"$REPO_URL\" REPO_REF=\"$REPO_REF\" python3 /tmp/build.py
+                          "
+                      '''
+                    }
+                    withEnv(["SRC=/workspace/infra/artifacts", "DST=${env.WORKSPACE}"]) {
+                      sh '''
+                        set -euo pipefail
+                        mkdir -p "$DST"
+                        cp -f "$SRC"/* "$DST"/
+                        ls -l "$DST"
+                      '''
+                    }
                     archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
                   }
                 }
