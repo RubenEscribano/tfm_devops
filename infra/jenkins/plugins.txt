@@ -12,3 +12,4 @@ pipeline-stage-view
 ssh-credentials
 credentials
 ssh-agent
+ssh-slaves
