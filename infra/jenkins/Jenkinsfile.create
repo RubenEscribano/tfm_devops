@@ -1,1 +1,600 @@
-Sig
+pipeline {
+  agent none
+
+  options {
+    timestamps()
+    ansiColor('xterm')
+  }
+
+  parameters {
+    string(name: 'REPO_URL', defaultValue: 'git@bitbucket.org:Pisof/macrospython.git', description: 'Repositorio Git a clonar')
+    string(name: 'REPO_REF', defaultValue: 'master', description: 'Rama/etiqueta/commit a construir')
+    booleanParam(name: 'BUILD_WINDOWS', defaultValue: true, description: 'Compilar artefacto Windows')
+    booleanParam(name: 'BUILD_MACOS', defaultValue: true, description: 'Compilar artefacto macOS')
+  }
+
+  environment {
+    AWS_REGION = "eu-west-1"
+  }
+
+  stages {
+    // ===============================
+    // WINDOWS (secuencial)
+    // ===============================
+    stage('Windows Build') {
+      when { expression { params.BUILD_WINDOWS } }
+      agent any
+
+      stages {
+        stage('Windows: Verificar contenedores packer/terraform') {
+          steps {
+            withCredentials([
+              [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+              string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
+            ]) {
+              sh '''
+                set -euo pipefail
+                docker ps --format '{{.Names}}' | grep -qw tfm-packer || { echo "tfm-packer no está en ejecución"; exit 1; }
+                docker ps --format '{{.Names}}' | grep -qw tfm-terraform || { echo "tfm-terraform no está en ejecución"; exit 1; }
+              '''
+            }
+          }
+        }
+
+        stage('Windows: Bootstrap') {
+          steps {
+            withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+              script {
+                def rootDir = '/workspace/infra'
+                def normCidrs = { val ->
+                  if (!val?.trim()) { return "[]" }
+                  def clean = val.replaceAll(/[\[\]"]/, "")
+                  return "[\"${clean}\"]"
+                }
+                writeFile file: "${rootDir}/tmp_allowed.tfvars",
+                  text: """allowed_ssh_cidrs = ${normCidrs(env.ALLOWED_SSH_CIDRS)}
+allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
+"""
+                sh '''
+                  set -euo pipefail
+                  cd /workspace/infra
+                  if [ -f .env ]; then set -a && . ./.env && set +a; fi
+                  cd containers
+
+                  docker compose exec \
+                    -e AWS_REGION="${AWS_REGION}" \
+                    -e BOOTSTRAP_VPC_CIDR="${BOOTSTRAP_VPC_CIDR}" \
+                    -e BOOTSTRAP_PUBLIC_SUBNET_CIDR="${BOOTSTRAP_PUBLIC_SUBNET_CIDR}" \
+                    -e KEY_NAME="${KEY_NAME}" \
+                    -e PUBLIC_KEY_PATH="${PUBLIC_KEY_PATH}" \
+                    terraform sh -s <<'EOS'
+set -euo pipefail
+cd /workspace/infra
+
+if aws ec2 describe-key-pairs --key-names "${KEY_NAME}" --region "${AWS_REGION}" >/dev/null 2>&1; then
+  echo "Key pair ${KEY_NAME} ya existe; se elimina para recrearla desde el public_key_path"
+  aws ec2 delete-key-pair --key-name "${KEY_NAME}" --region "${AWS_REGION}" >/dev/null 2>&1 || true
+fi
+
+terraform -chdir=bootstrap init
+terraform -chdir=bootstrap apply -auto-approve \
+  -var "region=${AWS_REGION}" \
+  -var "vpc_cidr=${BOOTSTRAP_VPC_CIDR}" \
+  -var "public_subnet_cidr=${BOOTSTRAP_PUBLIC_SUBNET_CIDR}" \
+  -var "key_name=${KEY_NAME}" \
+  -var "public_key_path=${PUBLIC_KEY_PATH}" \
+  -var-file=/workspace/infra/tmp_allowed.tfvars
+EOS
+
+                  docker compose exec terraform sh -c "cd /workspace/infra/bootstrap && terraform output -json" > ../bootstrap_out.json
+                '''
+                def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/bootstrap_out.json"))
+                env.VPC_ID = tfOut.vpc_id?.value ?: ''
+                env.PUBLIC_SUBNET_ID = tfOut.public_subnet_id?.value ?: ''
+                env.SG_WINRM_ID = tfOut.security_group_packer_windows?.value ?: ''
+                env.KEY_NAME = tfOut.key_name?.value ?: ''
+                env.SUBNET_ID = env.PUBLIC_SUBNET_ID
+              }
+            }
+          }
+        }
+
+        stage('Windows: Packer Windows') {
+          steps {
+            withCredentials([
+              [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+              string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
+            ]) {
+              script {
+                def rootDir = '/workspace/infra'
+                def composeFile = "${rootDir}/containers/docker-compose.yml"
+                def existingAmi = ''
+                if (fileExists("${rootDir}/packer/windows_ami_id.txt")) {
+                  existingAmi = sh(script: "cd ${rootDir} && cat packer/windows_ami_id.txt", returnStdout: true).trim()
+                }
+                if (existingAmi) {
+                  def state = sh(
+                    script: """cd ${rootDir} && docker compose -f ${composeFile} exec -T terraform sh -c \"aws ec2 describe-images --image-ids ${existingAmi} --region ${AWS_REGION} --query 'Images[0].State' --output text 2>/dev/null || true\" """,
+                    returnStdout: true
+                  ).trim()
+                  if (state == 'available') {
+                    env.WINDOWS_AMI_ID = existingAmi
+                    echo "Reutilizando AMI existente ${existingAmi}"
+                    return
+                  } else {
+                    echo "AMI previa ${existingAmi} no disponible (estado='${state}'), se reconstruye"
+                  }
+                }
+
+                def latestAmi = sh(
+                  script: """cd ${rootDir} && docker compose -f ${composeFile} exec -T terraform sh -c \"aws ec2 describe-images --owners self --filters 'Name=name,Values=python-windows-builder-*' 'Name=state,Values=available' --region ${AWS_REGION} --query 'Images|sort_by(@,&CreationDate)[-1].ImageId' --output text\" """,
+                  returnStdout: true
+                ).trim()
+                if (latestAmi && latestAmi != 'None') {
+                  env.WINDOWS_AMI_ID = latestAmi
+                  writeFile file: 'infra/packer/windows_ami_id.txt', text: latestAmi
+                  echo "Reutilizando AMI disponible más reciente ${latestAmi}"
+                  return
+                }
+
+                writeFile file: "${rootDir}/tmp_packer_win.pkrvars.hcl",
+                  text: """security_group_ids = ${env.SG_WINRM ?: "[]"}
+ami_users         = []
+"""
+                sh '''
+                  set -euo pipefail
+                  cd /workspace/infra
+                  if [ -f .env ]; then set -a && . ./.env && set +a; fi
+                  cd containers
+                  docker compose exec packer sh -c "
+                    set -euo pipefail
+                    cd /workspace/infra
+                    packer init packer/windows.pkr.hcl
+                    mkdir -p packer
+                    PACKER_LOG=1 PACKER_LOG_PATH=packer/packer-windows.log PACKER_WINRM_PASSWORD='${WINRM_PASSWORD}' packer build -machine-readable \
+                      -var \"aws_region=${AWS_REGION}\" \
+                      -var \"subnet_id=${SUBNET_ID}\" \
+                      -var \"winrm_password=${WINRM_PASSWORD}\" \
+                      -var \"key_name=${KEY_NAME}\" \
+                      -var \"private_key_path=${PRIVATE_KEY_PATH}\" \
+                      -var-file=/workspace/infra/tmp_packer_win.pkrvars.hcl \
+                      packer/windows.pkr.hcl
+                  "
+                '''
+                def amiId = sh(
+                  script: '''
+                    cd /workspace/infra
+                    awk -F, '/artifact,0,id/ {print $NF}' packer/packer-windows.log | awk -F: '{print $2}' | tail -1
+                  '''.stripIndent(),
+                  returnStdout: true
+                ).trim()
+                if (!amiId) { error "No se pudo extraer WINDOWS_AMI_ID de packer/packer-windows.log" }
+                writeFile file: 'infra/packer/windows_ami_id.txt', text: amiId
+                env.WINDOWS_AMI_ID = amiId
+              }
+            }
+          }
+        }
+
+        stage('Windows: Terraform Apply') {
+          steps {
+            withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+              script {
+                def rootDir = '/workspace/infra'
+                def normCidrs = { raw ->
+                  def clean = (raw ?: '')
+                    .replace('[','').replace(']','')
+                    .replace('"','').replace("'",'')
+                    .trim()
+                  clean ? "[\"${clean}\"]" : "[]"
+                }
+                writeFile file: "${rootDir}/tmp_allowed.tfvars",
+                  text: """allowed_ssh_cidrs = ${normCidrs(env.ALLOWED_SSH_CIDRS)}
+allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
+"""
+
+                sh '''
+                  set -euo pipefail
+                  cd /workspace/infra
+                  if [ -f .env ]; then set -a && . ./.env && set +a; fi
+                  cd containers
+                  docker compose exec terraform sh -c "
+                    set -euo pipefail
+                    cd /workspace/infra
+                    terraform -chdir=terraform init
+                    terraform -chdir=terraform apply -auto-approve \
+                      -var \"region=${AWS_REGION}\" \
+                      -var \"vpc_id=${VPC_ID}\" \
+                      -var \"public_subnet_id=${PUBLIC_SUBNET_ID:-${SUBNET_ID:-}}\" \
+                      -var \"key_name=${KEY_NAME}\" \
+                      -var \"windows_ami_id=${WINDOWS_AMI_ID}\" \
+                      -var \"windows_admin_password=${WINRM_PASSWORD}\" \
+                      -var-file=/workspace/infra/tmp_allowed.tfvars
+                  "
+                  docker compose exec terraform sh -c "cd /workspace/infra/terraform && terraform output -json" > ../terraform_out.json
+                '''
+                def tfOut = new groovy.json.JsonSlurperClassic().parse(new File("${rootDir}/terraform_out.json"))
+                env.WINDOWS_PUBLIC_IP = tfOut.windows_public_ip?.value ?: ''
+                env.WINDOWS_INSTANCE_ID = tfOut.windows_instance_id?.value ?: ''
+              }
+            }
+          }
+        }
+
+        stage('Windows: Build App (Windows)') {
+          when { expression { return params.REPO_URL?.trim() } }
+          steps {
+            withCredentials([
+              [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+              string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD'),
+              sshUserPrivateKey(credentialsId: 'ssh-bitbucket-key', keyFileVariable: 'SSH_KEY_FILE', usernameVariable: 'SSH_KEY_USER')
+            ]) {
+              script {
+                if (!env.WINDOWS_PUBLIC_IP?.trim()) {
+                  error "No se encontró WINDOWS_PUBLIC_IP (ver outputs de Terraform)."
+                }
+                def repoUrl = params.REPO_URL?.trim()
+                def repoRef = params.REPO_REF?.trim() ?: 'master'
+                def rootDir = '/workspace/infra'
+                def sshKeyB64 = sh(script: "base64 ${env.SSH_KEY_FILE}", returnStdout: true).trim()
+                def ps1LocalPath = '/workspace/infra/jenkins/scripts/win_build.ps1'
+                def ps1Content = readFile(ps1LocalPath)
+                def ps1B64 = java.util.Base64.getEncoder().encodeToString(ps1Content.getBytes("UTF-8"))
+                def specContent = readFile('/workspace/packaging/pyinstaller/MacrosPython.spec')
+                def specB64 = java.util.Base64.getEncoder().encodeToString(specContent.getBytes("UTF-8"))
+                def pyScript = '''
+import os
+import sys
+import time
+import subprocess
+import base64
+
+try:
+    import winrm  # noqa
+except Exception:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pywinrm"])
+    import winrm  # noqa
+
+ip = os.environ.get("WIN_IP", "").strip()
+pw = os.environ.get("WIN_PW", "").strip()
+repo = os.environ.get("REPO_URL", "").strip()
+ref = os.environ.get("REPO_REF", "master").strip()
+if not ip or not pw or not repo:
+    raise SystemExit("Missing env vars WIN_IP/WIN_PW/REPO_URL")
+
+with open("/tmp/ssh_key", "r", encoding="ascii") as fh:
+    priv_key = fh.read()
+
+ssh_repo = repo
+if repo.lower().startswith("https://bitbucket.org/pisof/macrospython"):
+    ssh_repo = "git@bitbucket.org:Pisof/macrospython.git"
+
+endpoint = f"https://{ip}:5986/wsman"
+session = winrm.Session(
+    endpoint,
+    auth=("Administrator", pw),
+    transport="ntlm",
+    server_cert_validation="ignore",
+    read_timeout_sec=60,
+    operation_timeout_sec=30,
+)
+
+deadline = time.time() + 600
+last_err = None
+while time.time() < deadline:
+    try:
+        r = session.run_cmd("cmd.exe", ["/c", "echo winrm-ready"])
+        if r.status_code == 0:
+            break
+    except Exception as e:
+        last_err = e
+        time.sleep(10)
+else:
+    raise SystemExit(f"WinRM no respondió en 10 minutos: {last_err}")
+
+ps1_raw = "{ps1_b64}"
+r_copy = session.run_cmd(
+    "powershell",
+    [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        f"[IO.File]::WriteAllBytes('C:\\win_build.ps1',[Convert]::FromBase64String('{ps1_raw}'))",
+    ],
+)
+if r_copy.status_code != 0:
+    raise SystemExit(f"Failed to write PS1: {r_copy.std_err.decode(errors='ignore')}")
+
+spec_raw = "{spec_b64}"
+r_spec = session.run_cmd(
+    "powershell",
+    [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        f"[IO.File]::WriteAllBytes('C:\\MacrosPython.spec',[Convert]::FromBase64String('{spec_raw}'))",
+    ],
+)
+if r_spec.status_code != 0:
+    raise SystemExit(f"Failed to write spec: {r_spec.std_err.decode(errors='ignore')}")
+
+key_b64 = base64.b64encode(priv_key.encode("ascii")).decode()
+
+r = session.run_cmd(
+    "powershell",
+    [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        "C:\\win_build.ps1",
+        "-Repo",
+        ssh_repo,
+        "-Ref",
+        ref,
+        "-KeyB64",
+        key_b64,
+        "-SpecPath",
+        "C:\\MacrosPython.spec",
+    ],
+)
+stdout = r.std_out.decode(errors="ignore")
+stderr = r.std_err.decode(errors="ignore")
+if stderr:
+    print(stderr, file=sys.stderr)
+
+artifact_b64 = None
+artifact_name = "windows-dist.exe"
+for line in stdout.splitlines():
+    if line.startswith("ARTIFACT_NAME="):
+        val = line.split("=", 1)[1].strip()
+        if val:
+            artifact_name = val
+        continue
+    if line.startswith("ARTIFACT_B64="):
+        artifact_b64 = line.split("=", 1)[1].strip()
+        continue
+    print(line)
+
+if r.status_code != 0:
+    raise SystemExit(f"PowerShell script failed ({r.status_code})")
+if not artifact_b64:
+    raise SystemExit("No se encontró ARTIFACT_B64 en la salida de win_build.ps1")
+out_dir = "/workspace/infra/artifacts"
+os.makedirs(out_dir, exist_ok=True)
+out_path = os.path.join(out_dir, artifact_name)
+with open(out_path, "wb") as fh:
+    fh.write(base64.b64decode(artifact_b64))
+print(f"Artefactos guardados en {out_path}")
+'''
+                pyScript = pyScript.replace("{ps1_b64}", ps1B64).replace("{spec_b64}", specB64)
+                def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(pyScript.getBytes("UTF-8"))
+
+                echo "Usando instancia Windows ${env.WINDOWS_PUBLIC_IP} para build de ${repoUrl}@${repoRef}"
+                withEnv([
+                  "SSH_KEY_B64=${sshKeyB64}",
+                  "PY_SCRIPT_B64=${pyScriptB64}",
+                  "WIN_IP=${env.WINDOWS_PUBLIC_IP}",
+                  "WIN_PW=${WINRM_PASSWORD}",
+                  "REPO_URL=${repoUrl}",
+                  "REPO_REF=${repoRef}"
+                ]) {
+                  sh '''
+                    set -euo pipefail
+                    cd /workspace/infra/containers
+                    docker compose exec \
+                      -e SSH_KEY_B64="$SSH_KEY_B64" \
+                      -e PY_SCRIPT_B64="$PY_SCRIPT_B64" \
+                      -e WIN_IP="$WIN_IP" \
+                      -e WIN_PW="$WIN_PW" \
+                      -e REPO_URL="$REPO_URL" \
+                      -e REPO_REF="$REPO_REF" \
+                      packer sh -c "
+                        set -euo pipefail
+                        echo \"$SSH_KEY_B64\" | base64 -d > /tmp/ssh_key
+                        echo \"$PY_SCRIPT_B64\" | base64 -d > /tmp/build.py
+                        WIN_IP=\"$WIN_IP\" WIN_PW=\"$WIN_PW\" REPO_URL=\"$REPO_URL\" REPO_REF=\"$REPO_REF\" python3 /tmp/build.py
+                      "
+                  '''
+                }
+                withEnv(["SRC=/workspace/infra/artifacts", "DST=${env.WORKSPACE}"]) {
+                  sh '''
+                    set -euo pipefail
+                    mkdir -p "$DST"
+                    cp -f "$SRC"/* "$DST"/
+                    ls -l "$DST"
+                  '''
+                }
+                archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
+              }
+            }
+          }
+        }
+
+        stage('Archive artifacts') {
+          when { expression { sh(script: "ls ${env.WORKSPACE}/*.exe 2>/dev/null | head -1", returnStdout: true).trim() } }
+          steps {
+            script {
+              def exePath = sh(script: "ls ${env.WORKSPACE}/*.exe | head -1", returnStdout: true).trim()
+              if (!exePath) {
+                error "No se encontró artefacto .exe en el workspace para archivar"
+              }
+              archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
+              stash name: 'windows-artifacts', includes: '*.exe'
+              echo "Artefacto Windows archivado en Jenkins: ${exePath}"
+            }
+          }
+        }
+
+        stage('Windows: Cleanup Instance') {
+          when { expression { return env.WINDOWS_INSTANCE_ID?.trim() } }
+          steps {
+            withCredentials([
+              [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+            ]) {
+              script {
+                sh '''
+                  set -euo pipefail
+                  cd /workspace/infra/containers
+                  docker compose exec terraform sh -c "
+                    set -euo pipefail
+                    aws ec2 terminate-instances --instance-ids '${WINDOWS_INSTANCE_ID}' --region '${AWS_REGION}'
+                  "
+                '''
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // ===============================
+    // macOS (secuencial)
+    // ===============================
+    stage('macOS Build') {
+      when { expression { params.BUILD_MACOS } }
+      agent { label 'macos' }
+
+      stages {
+        stage('macOS: Clone Repo') {
+          steps {
+            sshagent(credentials: ['ssh-bitbucket-key']) {
+              sh """
+                set -euo pipefail
+                if [ ! -d macrospython ]; then
+                  git clone ${params.REPO_URL} macrospython
+                fi
+                cd macrospython
+                git fetch --all
+                git checkout ${params.REPO_REF}
+                git reset --hard HEAD
+              """
+            }
+          }
+        }
+
+        stage('macOS: Build .app') {
+          steps {
+            sh '''
+              set -euo pipefail
+              cd macrospython
+
+              ENTRY_POINT=""
+              if [ -f "web_server.py" ]; then
+                ENTRY_POINT="web_server.py"
+              elif [ -f "main.py" ]; then
+                ENTRY_POINT="main.py"
+              elif [ -f "app.py" ]; then
+                ENTRY_POINT="app.py"
+              else
+                echo "ERROR: No se encontró entry point (web_server.py, main.py, app.py)"
+                exit 1
+              fi
+
+              echo "Building with entry point: ${ENTRY_POINT}"
+
+              python3 -m pip install --upgrade pip setuptools wheel
+              if [ -f "requirements.txt" ]; then
+                python3 -m pip install -r requirements.txt
+              fi
+              python3 -m pip install pyinstaller
+
+              python3 -m PyInstaller --onefile --name MacrosPython "${ENTRY_POINT}"
+
+              cd dist
+              tar -czf MacrosPython.app.tar.gz MacrosPython
+              mv MacrosPython.app.tar.gz ../
+              cd ..
+
+              echo "macOS artifact created: MacrosPython.app.tar.gz"
+            '''
+          }
+        }
+
+        stage('macOS: Archive') {
+          steps {
+            sh '''
+              set -euo pipefail
+              cd macrospython
+              if [ -f "MacrosPython.app.tar.gz" ]; then
+                cp MacrosPython.app.tar.gz ../
+              fi
+            '''
+            archiveArtifacts artifacts: '*.app.tar.gz', fingerprint: true, allowEmptyArchive: false
+            stash name: 'mac-artifacts', includes: '*.app.tar.gz'
+          }
+        }
+      }
+    }
+
+    // ===============================
+    // COMÚN
+    // ===============================
+    stage('Publish Artifacts to Artifactory') {
+      agent any
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'artifactory-admin', usernameVariable: 'ARTIFACTORY_USER', passwordVariable: 'ARTIFACTORY_PASSWORD')]) {
+          script {
+            ['windows-artifacts', 'mac-artifacts'].each { stashName ->
+              try {
+                unstash stashName
+                echo "Unstash OK: ${stashName}"
+              } catch (Exception e) {
+                echo "Sin stash ${stashName} (omitido)"
+              }
+            }
+
+            def repo = 'MacrosPython'
+            def baseUrl = "http://artifactory:8081/artifactory/${repo}"
+
+            def artifactList = sh(
+              script: '''
+                set -euo pipefail
+                find "${WORKSPACE}" -maxdepth 1 -type f -name "*.exe" 2>/dev/null || true
+                find "${WORKSPACE}" -maxdepth 1 -type f -name "*.app.tar.gz" 2>/dev/null || true
+              ''',
+              returnStdout: true
+            ).trim().split('\n').findAll { it.trim() }
+
+            if (!artifactList || artifactList.size() == 0) {
+              echo 'No hay artifacts archivados para publicar.'
+              return
+            }
+
+            def tmpDir = sh(script: 'mktemp -d 2>/dev/null || mktemp -d -t artup', returnStdout: true).trim()
+
+            try {
+              artifactList.each { filePath ->
+                if (!filePath || !filePath.trim()) { return }
+                def name = new File(filePath).name
+                def localPath = filePath.trim()
+
+                sh """
+                  set -euo pipefail
+                  echo "Subiendo a Artifactory: ${baseUrl}/${name} (fuente: ${localPath})"
+                  curl -sSf -u '${ARTIFACTORY_USER}:${ARTIFACTORY_PASSWORD}' -T "${localPath}" "${baseUrl}/${name}"
+                """
+
+                def httpCode = sh(
+                  script: "curl -u '${ARTIFACTORY_USER}:${ARTIFACTORY_PASSWORD}' -o /dev/null -s -w '%{http_code}' '${baseUrl}/${name}'",
+                  returnStdout: true
+                ).trim()
+
+                if (httpCode != '200') {
+                  error "Publicación de ${name} falló (HTTP ${httpCode})"
+                }
+
+                echo "✓ ${name} publicado en ${baseUrl}/${name}"
+              }
+            } finally {
+              sh(script: "rm -rf '${tmpDir}'", returnStatus: true)
+            }
+          }
+        }
+      }
+    }
+  }
+
+}
