@@ -7,11 +7,13 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Output "Decoding SSH key"
+function Log($msg) { Write-Output "$(Get-Date -Format o) $msg" }
+
+Log "Decoding SSH key"
 $key = [System.Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($KeyB64))
 $sshDir = "$env:USERPROFILE\.ssh"
 if (-not (Test-Path $sshDir)) {
-    Write-Output "Creating $sshDir"
+    Log "Creating $sshDir"
     New-Item -ItemType Directory -Path $sshDir | Out-Null
 }
 $key | Set-Content -Path "$sshDir\id_rsa" -Encoding ascii
@@ -26,11 +28,11 @@ Host bitbucket.org
 $cfg | Set-Content -Path "$sshDir\config" -Encoding ascii
 
 if (Test-Path "C:\builder") {
-    Write-Output "Removing existing C:\builder"
+    Log "Removing existing C:\builder"
     Remove-Item "C:\builder" -Recurse -Force
 }
 
-Write-Output "Cloning $Repo"
+Log "Cloning $Repo"
 $oldEAP = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 
@@ -40,7 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw "git clone failed ($LASTEXITCODE)" }
 git -C C:\builder fetch --all --tags
 if ($LASTEXITCODE -ne 0) { throw "git fetch failed ($LASTEXITCODE)" }
 
-Write-Output "Checking out $Ref"
+Log "Checking out $Ref"
 git -C C:\builder checkout $Ref 2>$null
 if ($LASTEXITCODE -ne 0) {
     git -C C:\builder checkout origin/$Ref -b $Ref
@@ -50,7 +52,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 $ErrorActionPreference = $oldEAP
 
-Write-Output "Installing dependencies"
+Log "Installing dependencies"
 python -m pip install --upgrade pip
 pip install -r C:\builder\requirements.txt
 
@@ -59,14 +61,14 @@ if (-not (Test-Path -LiteralPath $specSource)) {
     throw "Spec file not found at $specSource"
 }
 $specTarget = "C:\builder\MacrosPython.spec"
-Write-Output "Copying spec to $specTarget (running PyInstaller desde C:\\builder)"
+Log "Copying spec to $specTarget (running PyInstaller desde C:\\builder)"
 Copy-Item -LiteralPath $specSource -Destination $specTarget -Force
 
 $specFull = $specTarget
 $specDir = "C:\builder"
 $specFile = Split-Path $specFull -Leaf
-Write-Output "Using spec $specFull"
-Write-Output "Running PyInstaller with spec $specFile in $specDir"
+Log "Using spec $specFull"
+Log "Running PyInstaller with spec $specFile in $specDir"
 $logPath = "$specDir\pyinstaller.log"
 Push-Location $specDir
 $oldEAP = $ErrorActionPreference
@@ -79,7 +81,7 @@ if ($pyExit -ne 0) {
     throw "PyInstaller failed ($pyExit)"
 }
 
-Write-Output "PyInstaller output:"
+Log "PyInstaller output:"
 if (-not (Test-Path $logPath)) {
     # Crea log mínimo si tee falló por algún motivo
     "PyInstaller no generó log; salida capturada:" | Out-File -FilePath $logPath -Encoding utf8
@@ -90,7 +92,7 @@ Remove-Item $logPath -Force -ErrorAction SilentlyContinue
 
 $distDir = Join-Path $specDir "dist"
 if (Test-Path $distDir) {
-    Write-Output "Dist folder contents:"
+    Log "Dist folder contents:"
     Get-ChildItem -Recurse $distDir | Select-Object FullName,Length
 } else {
     Pop-Location
@@ -108,4 +110,4 @@ $artifactB64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($exe.FullName))
 Write-Output ("ARTIFACT_NAME=" + $artifactName)
 Write-Output ("ARTIFACT_B64=" + $artifactB64)
 
-Write-Output "Build finished"
+Log "Build finished"

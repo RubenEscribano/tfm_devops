@@ -21,13 +21,14 @@ pipeline {
     // ===============================
     //            WINDOWS 
     // ===============================
-    stage('Windows Build') {
+    stage('Windows Build process') {
       when { expression { params.BUILD_WINDOWS } }
       agent any
 
       stages {
         stage('Windows: Verificar contenedores packer/terraform') {
           steps {
+            echo '--- Stage: Windows: Verificar contenedores packer/terraform ---'
             withCredentials([
               [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
               string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
@@ -43,6 +44,7 @@ pipeline {
 
         stage('Windows: Bootstrap') {
           steps {
+            echo '--- Stage: Windows: Bootstrap ---'
             withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
               script {
                 def rootDir = '/workspace/infra'
@@ -101,6 +103,7 @@ EOS
 
         stage('Windows: Packer Windows') {
           steps {
+            echo '--- Stage: Windows: Packer Windows ---'
             withCredentials([
               [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
               string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
@@ -178,6 +181,7 @@ ami_users         = []
 
         stage('Windows: Terraform Apply') {
           steps {
+            echo '--- Stage: Windows: Terraform Apply ---'
             withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
               script {
                 def rootDir = '/workspace/infra'
@@ -228,6 +232,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
           }
       }
       steps {
+        echo '--- Stage: Windows: Build App ---'
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
           string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD'),
@@ -411,6 +416,16 @@ print(f"Artefactos guardados en {out_path}")
                   WIN_IP="\$WIN_IP" WIN_PW="\$WIN_PW" REPO_URL="\$REPO_URL" REPO_REF="\$REPO_REF" python3 /tmp/build.py
                 '
             """
+            sh """
+              set -euo pipefail
+              if [ -f /workspace/infra/artifacts/build.py.log ]; then
+                echo '--- Contenido de /workspace/infra/artifacts/build.py.log ---'
+                cat /workspace/infra/artifacts/build.py.log || true
+                echo '--- Fin de build.py.log ---'
+              else
+                echo 'No se encontró /workspace/infra/artifacts/build.py.log'
+              fi
+            """
             // Copia artefactos del volumen compartido al workspace de Jenkins antes de archivarlos
             sh """
               set -euo pipefail
@@ -419,6 +434,8 @@ print(f"Artefactos guardados en {out_path}")
               mkdir -p "\$DST"
               cp -f "\$SRC"/* "\$DST"/
               ls -l "\$DST"
+              # Limpia el directorio compartido de artefactos (ya copiados al workspace)
+              rm -f "\$SRC"/*
             """
             archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
           }
@@ -429,6 +446,7 @@ print(f"Artefactos guardados en {out_path}")
         stage('Archive artifacts') {
           when { expression { sh(script: "ls ${env.WORKSPACE}/*.exe 2>/dev/null | head -1", returnStdout: true).trim() } }
           steps {
+            echo '--- Stage: Archive artifacts ---'
             script {
               def exePath = sh(script: "ls ${env.WORKSPACE}/*.exe | head -1", returnStdout: true).trim()
               if (!exePath) {
@@ -444,6 +462,7 @@ print(f"Artefactos guardados en {out_path}")
         stage('Windows: Cleanup Instance') {
           when { expression { return env.WINDOWS_INSTANCE_ID?.trim() } }
           steps {
+            echo '--- Stage: Windows: Cleanup Instance ---'
             withCredentials([
               [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
             ]) {
@@ -466,13 +485,14 @@ print(f"Artefactos guardados en {out_path}")
     // ===============================
     //            macOS 
     // ===============================
-    stage('macOS Build') {
+    stage('macOS Build process') {
       when { expression { params.BUILD_MACOS } }
       agent { label 'macos' }
 
       stages {
         stage('macOS: Clone Repo') {
           steps {
+            echo '--- Stage: macOS: Clone Repo ---'
             sshagent(credentials: ['ssh-bitbucket-key']) {
               sh """
                 set -euo pipefail
@@ -490,6 +510,7 @@ print(f"Artefactos guardados en {out_path}")
 
         stage('macOS: Build .app') {
           steps {
+            echo '--- Stage: macOS: Build .app ---'
             sh '''
               set -euo pipefail
               cd macrospython
@@ -528,6 +549,7 @@ print(f"Artefactos guardados en {out_path}")
 
         stage('macOS: Archive') {
           steps {
+            echo '--- Stage: macOS: Archive ---'
             sh '''
               set -euo pipefail
               cd macrospython
@@ -548,6 +570,7 @@ print(f"Artefactos guardados en {out_path}")
     stage('Publish Artifacts to Artifactory') {
       agent any
       steps {
+        echo '--- Stage: Publish Artifacts to Artifactory ---'
         withCredentials([usernamePassword(credentialsId: 'artifactory-admin', usernameVariable: 'ARTIFACTORY_USER', passwordVariable: 'ARTIFACTORY_PASSWORD')]) {
           script {
             ['windows-artifacts', 'mac-artifacts'].each { stashName ->
