@@ -6,7 +6,6 @@
    En la pestaña “This build is parameterized” marca/añade:
    - `REPO_URL` = `git@bitbucket.org:Pisof/macrospython.git`
    - `REPO_REF` = `master`
-   - `PUBLISH_ONLY` = `false`
    - `BUILD_WINDOWS` = `false`
    - `BUILD_MACOS` = `true`
 
@@ -31,6 +30,23 @@ Crear la credencial `artifactory-admin` (Username with password) con el usuario 
    4. Repository Key: `MacrosPython`
    5. Click "Create Local Repository"
 
+5. **En Jenkins (contenedor), crear agente SSH**
+   - Navega a: `http://localhost:8080` → Manage Jenkins → Manage Nodes and Clouds
+   - Click "New Node"
+   - Node name: `macos-local`
+   - Type: Permanent Agent
+   - Configurar:
+     - Remote root directory: `/Users/jenkins/.jenkins`
+     - Labels: `macos` (importante: el Jenkinsfile usa `label 'macos'`)
+       - Launch method: Launch agents via SSH
+       - Host: IP LAN de tu Mac (ej. salida de `ipconfig getifaddr en0`) o `host.docker.internal` si responde al puerto 22 desde el contenedor
+     - Credentials: SSH Username with private key
+       - Username: `jenkins` (o tu usuario)
+       - Private key: contenido de `~/.ssh/jenkins_agent`
+     - Port: `22` (SSH)
+     - Host Key Verification Strategy: Non-verifying (desarrollo local)
+
+
 ## Copiar scriptApproval.xml desde el contenedor
 
 Ejecuta desde tu máquina:
@@ -39,23 +55,7 @@ docker cp tfm-jenkins:/var/jenkins_home/scriptApproval.xml infra/jenkins/scriptA
 ```
 Esto extrae el archivo de aprobaciones actuales al proyecto.
 
-## Copiar configuración de jobs desde el contenedor
 
-- Job infra-apply:
-```bash
-docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-apply/config.xml infra/jenkins/job-infra-apply.xml
-```
-- Job infra-destroy:
-```bash
-docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-destroy/config.xml infra/jenkins/job-infra-destroy.xml
-```
-
-## Artifactory local
-- Se añadió el contenedor `artifactory` en `infra/containers/docker-compose.yml` (puerto 8081, datos en volumen `artifactory_data`).
-- Arranca junto con el resto de servicios con `docker compose up -d` en `infra/containers`.
-- El pipeline publica el `.exe` en `http://artifactory:8081/artifactory/MacrosPython/` usando credencial Jenkins `artifactory-admin` (admin/password).
-- **IMPORTANTE:** El repositorio `MacrosPython` debe crearse manualmente en la UI de Artifactory (ver punto 5 arriba).
-- El artefacto se copia al workspace del job y se archiva; verifica que el contenedor esté levantado, la credencial exista y el repositorio esté creado.
 
 ## TODO (pendiente)
 - Limpiar referencias a macOS: README/ scripts locales (`run_local.sh`, `destroy_local.sh`) y variables que ya no aplican.
@@ -67,7 +67,7 @@ docker cp tfm-jenkins:/var/jenkins_home/jobs/infra-destroy/config.xml infra/jenk
 
 ## Pipeline unificado Windows + macOS
 
-El pipeline `infra_apply` ahora soporta compilación paralela de ambas plataformas.
+El pipeline `infra_apply` ahora soporta compilación  de ambas plataformas.
 
 **Arquitectura:**
 - Jenkins Master: contenedor Docker (Linux) - `http://localhost:8080`
@@ -126,40 +126,10 @@ chmod 600 ~/.ssh/authorized_keys
 ```
 
 5. **En Jenkins (contenedor), crear agente SSH**
-   - Navega a: `http://localhost:8080` → Manage Jenkins → Manage Nodes and Clouds
-   - Click "New Node"
-   - Node name: `macos-local`
-   - Type: Permanent Agent
-   - Configurar:
-     - Remote root directory: `/Users/jenkins/.jenkins`
-     - Labels: `macos` (importante: el Jenkinsfile usa `label 'macos'`)
-       - Launch method: Launch agents via SSH
-       - Host: IP LAN de tu Mac (ej. salida de `ipconfig getifaddr en0`) o `host.docker.internal` si responde al puerto 22 desde el contenedor
-     - Credentials: SSH Username with private key
-       - Username: `jenkins` (o tu usuario)
-       - Private key: contenido de `~/.ssh/jenkins_agent`
-     - Port: `22` (SSH)
-     - Host Key Verification Strategy: Non-verifying (desarrollo local)
+   Ver en "Pasos manuales al levantar Jenkins"
 
 6. **Verificar conexión**
    - Espera a que Jenkins intente conectar
    - En la UI del agente, verifica "Agent successfully connected and online"; si falla por "Connection refused", revisa que SSH esté activo, el host sea accesible desde el contenedor y el firewall permita SSH.
 
-### Ejecutar el pipeline unificado
 
-1. En Jenkins: `infra_apply`
-2. Parámetros:
-   - `REPO_URL`: `git@bitbucket.org:Pisof/macrospython.git`
-   - `REPO_REF`: `master`
-   - `PUBLISH_ONLY`: `false` (compilar) o `true` (solo publicar)
-   - `BUILD_WINDOWS`: `false` (compilar Windows) o `true` (omitir)
-   - `BUILD_MACOS`: `true` (compilar macOS) o `false` (omitir)
-3. Builds paralelos:
-   - Windows: corre en agente default (Docker host)
-   - macOS: corre en agente SSH con label 'macos'
-
-### Salida esperada
-
-- Artefacto Windows: `MacrosPython.exe` (si BUILD_WINDOWS=true)
-- Artefacto macOS: `MacrosPython.app.tar.gz` (si BUILD_MACOS=true)
-- Ruta Artifactory: `http://artifactory:8081/artifactory/MacrosPython/`
