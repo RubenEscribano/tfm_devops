@@ -19,7 +19,7 @@ pipeline {
 
   stages {
     // ===============================
-    // WINDOWS (secuencial)
+    //            WINDOWS 
     // ===============================
     stage('Windows Build') {
       when { expression { params.BUILD_WINDOWS } }
@@ -221,28 +221,38 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
           }
         }
 
-        stage('Windows: Build App (Windows)') {
-          when { expression { return params.REPO_URL?.trim() } }
-          steps {
-            withCredentials([
-              [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
-              string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD'),
-              sshUserPrivateKey(credentialsId: 'ssh-bitbucket-key', keyFileVariable: 'SSH_KEY_FILE', usernameVariable: 'SSH_KEY_USER')
-            ]) {
-              script {
-                if (!env.WINDOWS_PUBLIC_IP?.trim()) {
-                  error "No se encontró WINDOWS_PUBLIC_IP (ver outputs de Terraform)."
-                }
-                def repoUrl = params.REPO_URL?.trim()
-                def repoRef = params.REPO_REF?.trim() ?: 'master'
-                def rootDir = '/workspace/infra'
-                def sshKeyB64 = sh(script: "base64 ${env.SSH_KEY_FILE}", returnStdout: true).trim()
-                def ps1LocalPath = '/workspace/infra/jenkins/scripts/win_build.ps1'
-                def ps1Content = readFile(ps1LocalPath)
-                def ps1B64 = java.util.Base64.getEncoder().encodeToString(ps1Content.getBytes("UTF-8"))
-                def specContent = readFile('/workspace/packaging/pyinstaller/MacrosPython.spec')
-                def specB64 = java.util.Base64.getEncoder().encodeToString(specContent.getBytes("UTF-8"))
-                def pyScript = '''
+    stage('Windows: Build App') {
+      when {
+        expression { 
+          return !params.PUBLISH_ONLY && params.REPO_URL?.trim() 
+          }
+      }
+      steps {
+        withCredentials([
+          [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
+          string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD'),
+          sshUserPrivateKey(credentialsId: 'ssh-bitbucket-key', keyFileVariable: 'SSH_KEY_FILE', usernameVariable: 'SSH_KEY_USER')
+        ]) {
+          script {
+            if (!env.WINDOWS_PUBLIC_IP?.trim()) {
+              error "No se encontró WINDOWS_PUBLIC_IP (ver outputs de Terraform o valida la instancia existente)."
+            }
+            def repoUrl = params.REPO_URL?.trim()
+            if (!repoUrl) {
+              echo "REPO_URL vacío, se omite la fase de build."
+              return
+            }
+            def repoRef = params.REPO_REF?.trim() ?: 'master'
+            def rootDir = '/workspace/infra'
+            def composeFile = "${rootDir}/containers/docker-compose.yml"
+            // Prepara clave y script en base64 para pasarlos como variables de entorno al contenedor
+            def sshKeyB64 = sh(script: "base64 ${env.SSH_KEY_FILE}", returnStdout: true).trim()
+            def ps1LocalPath = '/workspace/infra/jenkins/scripts/win_build.ps1'
+            def ps1Content = readFile(ps1LocalPath)
+            def ps1B64 = java.util.Base64.getEncoder().encodeToString(ps1Content.getBytes("UTF-8"))
+            def specContent = readFile('/workspace/packaging/pyinstaller/MacrosPython.spec')
+            def specB64 = java.util.Base64.getEncoder().encodeToString(specContent.getBytes("UTF-8"))
+            def pyScript = '''
 import os
 import sys
 import time
@@ -269,6 +279,7 @@ ssh_repo = repo
 if repo.lower().startswith("https://bitbucket.org/pisof/macrospython"):
     ssh_repo = "git@bitbucket.org:Pisof/macrospython.git"
 
+# Usa WinRM sobre HTTPS 5986 (el SG abre 5986, no 5985). La plantilla habilita listener SSL.
 endpoint = f"https://{ip}:5986/wsman"
 session = winrm.Session(
     endpoint,
@@ -279,7 +290,8 @@ session = winrm.Session(
     operation_timeout_sec=30,
 )
 
-deadline = time.time() + 600
+# Espera a que WinRM esté operativo (Windows puede tardar tras el boot)
+deadline = time.time() + 600  # hasta 10 min
 last_err = None
 while time.time() < deadline:
     try:
@@ -292,6 +304,7 @@ while time.time() < deadline:
 else:
     raise SystemExit(f"WinRM no respondió en 10 minutos: {last_err}")
 
+# Escribe el script PowerShell y el spec en la instancia sin alterar el contenido
 ps1_raw = "{ps1_b64}"
 r_copy = session.run_cmd(
     "powershell",
@@ -300,13 +313,14 @@ r_copy = session.run_cmd(
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        f"[IO.File]::WriteAllBytes('C:\\win_build.ps1',[Convert]::FromBase64String('{ps1_raw}'))",
+        f"[IO.File]::WriteAllBytes('C:\\\\win_build.ps1',[Convert]::FromBase64String('{ps1_raw}'))",
     ],
 )
 if r_copy.status_code != 0:
     raise SystemExit(f"Failed to write PS1: {r_copy.std_err.decode(errors='ignore')}")
 
 spec_raw = "{spec_b64}"
+# Escribe el spec en C:/MacrosPython.spec (PS1 lo moverá dentro del repo)
 r_spec = session.run_cmd(
     "powershell",
     [
@@ -314,7 +328,7 @@ r_spec = session.run_cmd(
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        f"[IO.File]::WriteAllBytes('C:\\MacrosPython.spec',[Convert]::FromBase64String('{spec_raw}'))",
+        f"[IO.File]::WriteAllBytes('C:\\\\MacrosPython.spec',[Convert]::FromBase64String('{spec_raw}'))",
     ],
 )
 if r_spec.status_code != 0:
@@ -362,6 +376,7 @@ if r.status_code != 0:
     raise SystemExit(f"PowerShell script failed ({r.status_code})")
 if not artifact_b64:
     raise SystemExit("No se encontró ARTIFACT_B64 en la salida de win_build.ps1")
+
 out_dir = "/workspace/infra/artifacts"
 os.makedirs(out_dir, exist_ok=True)
 out_path = os.path.join(out_dir, artifact_name)
@@ -369,49 +384,47 @@ with open(out_path, "wb") as fh:
     fh.write(base64.b64decode(artifact_b64))
 print(f"Artefactos guardados en {out_path}")
 '''
-                pyScript = pyScript.replace("{ps1_b64}", ps1B64).replace("{spec_b64}", specB64)
-                def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(pyScript.getBytes("UTF-8"))
+            pyScript = pyScript.replace("{ps1_b64}", ps1B64).replace("{spec_b64}", specB64)
+            def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(pyScript.getBytes("UTF-8"))
 
-                echo "Usando instancia Windows ${env.WINDOWS_PUBLIC_IP} para build de ${repoUrl}@${repoRef}"
-                withEnv([
-                  "SSH_KEY_B64=${sshKeyB64}",
-                  "PY_SCRIPT_B64=${pyScriptB64}",
-                  "WIN_IP=${env.WINDOWS_PUBLIC_IP}",
-                  "WIN_PW=${WINRM_PASSWORD}",
-                  "REPO_URL=${repoUrl}",
-                  "REPO_REF=${repoRef}"
-                ]) {
-                  sh '''
-                    set -euo pipefail
-                    cd /workspace/infra/containers
-                    docker compose exec \
-                      -e SSH_KEY_B64="$SSH_KEY_B64" \
-                      -e PY_SCRIPT_B64="$PY_SCRIPT_B64" \
-                      -e WIN_IP="$WIN_IP" \
-                      -e WIN_PW="$WIN_PW" \
-                      -e REPO_URL="$REPO_URL" \
-                      -e REPO_REF="$REPO_REF" \
-                      packer sh -c "
-                        set -euo pipefail
-                        echo \"$SSH_KEY_B64\" | base64 -d > /tmp/ssh_key
-                        echo \"$PY_SCRIPT_B64\" | base64 -d > /tmp/build.py
-                        WIN_IP=\"$WIN_IP\" WIN_PW=\"$WIN_PW\" REPO_URL=\"$REPO_URL\" REPO_REF=\"$REPO_REF\" python3 /tmp/build.py
-                      "
-                  '''
-                }
-                withEnv(["SRC=/workspace/infra/artifacts", "DST=${env.WORKSPACE}"]) {
-                  sh '''
-                    set -euo pipefail
-                    mkdir -p "$DST"
-                    cp -f "$SRC"/* "$DST"/
-                    ls -l "$DST"
-                  '''
-                }
-                archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
-              }
-            }
+            echo "Usando instancia Windows ${env.WINDOWS_PUBLIC_IP} para build de ${repoUrl}@${repoRef}"
+            sh """
+              set -euo pipefail
+              cd ${rootDir}/containers
+              SSH_KEY_B64='${sshKeyB64}'
+              PY_SCRIPT_B64='${pyScriptB64}'
+              WIN_IP='${env.WINDOWS_PUBLIC_IP}'
+              WIN_PW='${WINRM_PASSWORD}'
+              REPO_URL='${repoUrl}'
+              REPO_REF='${repoRef}'
+              docker compose exec \
+                -e SSH_KEY_B64="\$SSH_KEY_B64" \
+                -e PY_SCRIPT_B64="\$PY_SCRIPT_B64" \
+                -e WIN_IP="\$WIN_IP" \
+                -e WIN_PW="\$WIN_PW" \
+                -e REPO_URL="\$REPO_URL" \
+                -e REPO_REF="\$REPO_REF" \
+                packer sh -c '
+                  set -euo pipefail
+                  echo "\$SSH_KEY_B64" | base64 -d > /tmp/ssh_key
+                  echo "\$PY_SCRIPT_B64" | base64 -d > /tmp/build.py
+                  WIN_IP="\$WIN_IP" WIN_PW="\$WIN_PW" REPO_URL="\$REPO_URL" REPO_REF="\$REPO_REF" python3 /tmp/build.py
+                '
+            """
+            // Copia artefactos del volumen compartido al workspace de Jenkins antes de archivarlos
+            sh """
+              set -euo pipefail
+              SRC=/workspace/infra/artifacts
+              DST=${WORKSPACE}
+              mkdir -p "\$DST"
+              cp -f "\$SRC"/* "\$DST"/
+              ls -l "\$DST"
+            """
+            archiveArtifacts artifacts: '*.exe', fingerprint: true, allowEmptyArchive: false
           }
         }
+      }
+    } 
 
         stage('Archive artifacts') {
           when { expression { sh(script: "ls ${env.WORKSPACE}/*.exe 2>/dev/null | head -1", returnStdout: true).trim() } }
@@ -451,7 +464,7 @@ print(f"Artefactos guardados en {out_path}")
     }
 
     // ===============================
-    // macOS (secuencial)
+    //            macOS 
     // ===============================
     stage('macOS Build') {
       when { expression { params.BUILD_MACOS } }
