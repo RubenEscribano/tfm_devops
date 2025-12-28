@@ -257,140 +257,8 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
             def ps1B64 = java.util.Base64.getEncoder().encodeToString(ps1Content.getBytes("UTF-8"))
             def specContent = readFile('/workspace/packaging/pyinstaller/MacrosPython.spec')
             def specB64 = java.util.Base64.getEncoder().encodeToString(specContent.getBytes("UTF-8"))
-            def pyScript = '''
-import os
-import sys
-import time
-import subprocess
-import base64
-
-try:
-    import winrm  # noqa
-except Exception:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pywinrm"])
-    import winrm  # noqa
-
-ip = os.environ.get("WIN_IP", "").strip()
-pw = os.environ.get("WIN_PW", "").strip()
-repo = os.environ.get("REPO_URL", "").strip()
-ref = os.environ.get("REPO_REF", "master").strip()
-if not ip or not pw or not repo:
-    raise SystemExit("Missing env vars WIN_IP/WIN_PW/REPO_URL")
-
-with open("/tmp/ssh_key", "r", encoding="ascii") as fh:
-    priv_key = fh.read()
-
-ssh_repo = repo
-if repo.lower().startswith("https://bitbucket.org/pisof/macrospython"):
-    ssh_repo = "git@bitbucket.org:Pisof/macrospython.git"
-
-# Usa WinRM sobre HTTPS 5986 (el SG abre 5986, no 5985). La plantilla habilita listener SSL.
-endpoint = f"https://{ip}:5986/wsman"
-session = winrm.Session(
-    endpoint,
-    auth=("Administrator", pw),
-    transport="ntlm",
-    server_cert_validation="ignore",
-    read_timeout_sec=60,
-    operation_timeout_sec=30,
-)
-
-# Espera a que WinRM esté operativo (Windows puede tardar tras el boot)
-deadline = time.time() + 600  # hasta 10 min
-last_err = None
-while time.time() < deadline:
-    try:
-        r = session.run_cmd("cmd.exe", ["/c", "echo winrm-ready"])
-        if r.status_code == 0:
-            break
-    except Exception as e:
-        last_err = e
-        time.sleep(10)
-else:
-    raise SystemExit(f"WinRM no respondió en 10 minutos: {last_err}")
-
-# Escribe el script PowerShell y el spec en la instancia sin alterar el contenido
-ps1_raw = "{ps1_b64}"
-r_copy = session.run_cmd(
-    "powershell",
-    [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        f"[IO.File]::WriteAllBytes('C:\\\\win_build.ps1',[Convert]::FromBase64String('{ps1_raw}'))",
-    ],
-)
-if r_copy.status_code != 0:
-    raise SystemExit(f"Failed to write PS1: {r_copy.std_err.decode(errors='ignore')}")
-
-spec_raw = "{spec_b64}"
-# Escribe el spec en C:/MacrosPython.spec (PS1 lo moverá dentro del repo)
-r_spec = session.run_cmd(
-    "powershell",
-    [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        f"[IO.File]::WriteAllBytes('C:\\\\MacrosPython.spec',[Convert]::FromBase64String('{spec_raw}'))",
-    ],
-)
-if r_spec.status_code != 0:
-    raise SystemExit(f"Failed to write spec: {r_spec.std_err.decode(errors='ignore')}")
-
-key_b64 = base64.b64encode(priv_key.encode("ascii")).decode()
-
-r = session.run_cmd(
-    "powershell",
-    [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-File",
-        "C:\\win_build.ps1",
-        "-Repo",
-        ssh_repo,
-        "-Ref",
-        ref,
-        "-KeyB64",
-        key_b64,
-        "-SpecPath",
-        "C:\\MacrosPython.spec",
-    ],
-)
-stdout = r.std_out.decode(errors="ignore")
-stderr = r.std_err.decode(errors="ignore")
-if stderr:
-    print(stderr, file=sys.stderr)
-
-artifact_b64 = None
-artifact_name = "windows-dist.exe"
-for line in stdout.splitlines():
-    if line.startswith("ARTIFACT_NAME="):
-        val = line.split("=", 1)[1].strip()
-        if val:
-            artifact_name = val
-        continue
-    if line.startswith("ARTIFACT_B64="):
-        artifact_b64 = line.split("=", 1)[1].strip()
-        continue
-    print(line)
-
-if r.status_code != 0:
-    raise SystemExit(f"PowerShell script failed ({r.status_code})")
-if not artifact_b64:
-    raise SystemExit("No se encontró ARTIFACT_B64 en la salida de win_build.ps1")
-
-out_dir = "/workspace/infra/artifacts"
-os.makedirs(out_dir, exist_ok=True)
-out_path = os.path.join(out_dir, artifact_name)
-with open(out_path, "wb") as fh:
-    fh.write(base64.b64decode(artifact_b64))
-print(f"Artefactos guardados en {out_path}")
-'''
-            pyScript = pyScript.replace("{ps1_b64}", ps1B64).replace("{spec_b64}", specB64)
-            def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(pyScript.getBytes("UTF-8"))
+            def buildPyContent = readFile('/workspace/infra/jenkins/scripts/win_build.py')
+            def pyScriptB64 = java.util.Base64.getEncoder().encodeToString(buildPyContent.getBytes("UTF-8"))
 
             echo "Usando instancia Windows ${env.WINDOWS_PUBLIC_IP} para build de ${repoUrl}@${repoRef}"
             sh """
@@ -398,6 +266,8 @@ print(f"Artefactos guardados en {out_path}")
               cd ${rootDir}/containers
               SSH_KEY_B64='${sshKeyB64}'
               PY_SCRIPT_B64='${pyScriptB64}'
+              PS1_B64='${ps1B64}'
+              SPEC_B64='${specB64}'
               WIN_IP='${env.WINDOWS_PUBLIC_IP}'
               WIN_PW='${WINRM_PASSWORD}'
               REPO_URL='${repoUrl}'
@@ -405,6 +275,8 @@ print(f"Artefactos guardados en {out_path}")
               docker compose exec \
                 -e SSH_KEY_B64="\$SSH_KEY_B64" \
                 -e PY_SCRIPT_B64="\$PY_SCRIPT_B64" \
+                -e PS1_B64="\$PS1_B64" \
+                -e SPEC_B64="\$SPEC_B64" \
                 -e WIN_IP="\$WIN_IP" \
                 -e WIN_PW="\$WIN_PW" \
                 -e REPO_URL="\$REPO_URL" \
@@ -412,18 +284,18 @@ print(f"Artefactos guardados en {out_path}")
                 packer sh -c '
                   set -euo pipefail
                   echo "\$SSH_KEY_B64" | base64 -d > /tmp/ssh_key
-                  echo "\$PY_SCRIPT_B64" | base64 -d > /tmp/build.py
-                  WIN_IP="\$WIN_IP" WIN_PW="\$WIN_PW" REPO_URL="\$REPO_URL" REPO_REF="\$REPO_REF" python3 /tmp/build.py
+                  echo "\$PY_SCRIPT_B64" | base64 -d > /tmp/win_build.py
+                  python3 /tmp/win_build.py
                 '
             """
             sh """
               set -euo pipefail
-              if [ -f /workspace/infra/artifacts/build.py.log ]; then
-                echo '--- Contenido de /workspace/infra/artifacts/build.py.log ---'
-                cat /workspace/infra/artifacts/build.py.log || true
-                echo '--- Fin de build.py.log ---'
+              if [ -f /workspace/infra/artifacts/win_build.py.log ]; then
+                echo '--- Contenido de /workspace/infra/artifacts/win_build.py.log ---'
+                cat /workspace/infra/artifacts/win_build.py.log || true
+                echo '--- Fin de win_build.py.log ---'
               else
-                echo 'No se encontró /workspace/infra/artifacts/build.py.log'
+                echo 'No se encontró /workspace/infra/artifacts/win_build.py.log'
               fi
             """
             // Copia artefactos del volumen compartido al workspace de Jenkins antes de archivarlos
@@ -443,10 +315,10 @@ print(f"Artefactos guardados en {out_path}")
       }
     } 
 
-        stage('Archive artifacts') {
+        stage('Windows: Archive artifacts') {
           when { expression { sh(script: "ls ${env.WORKSPACE}/*.exe 2>/dev/null | head -1", returnStdout: true).trim() } }
           steps {
-            echo '--- Stage: Archive artifacts ---'
+            echo '--- Stage: Windows: Archive artifacts ---'
             script {
               def exePath = sh(script: "ls ${env.WORKSPACE}/*.exe | head -1", returnStdout: true).trim()
               if (!exePath) {
@@ -490,9 +362,9 @@ print(f"Artefactos guardados en {out_path}")
       agent { label 'macos' }
 
       stages {
-        stage('macOS: Clone Repo') {
+        stage('macOS: Build App') {
           steps {
-            echo '--- Stage: macOS: Clone Repo ---'
+            echo '--- Stage: macOS: Build .app ---'
             sshagent(credentials: ['ssh-bitbucket-key']) {
               sh """
                 set -euo pipefail
@@ -503,53 +375,43 @@ print(f"Artefactos guardados en {out_path}")
                 git fetch --all
                 git checkout ${params.REPO_REF}
                 git reset --hard HEAD
+
+                ENTRY_POINT=""
+                if [ -f "web_server.py" ]; then
+                  ENTRY_POINT="web_server.py"
+                elif [ -f "main.py" ]; then
+                  ENTRY_POINT="main.py"
+                elif [ -f "app.py" ]; then
+                  ENTRY_POINT="app.py"
+                else
+                  echo "ERROR: No se encontró entry point (web_server.py, main.py, app.py)"
+                  exit 1
+                fi
+
+                echo "Building with entry point: \${ENTRY_POINT}"
+
+                python3 -m pip install --upgrade pip setuptools wheel
+                if [ -f "requirements.txt" ]; then
+                  python3 -m pip install -r requirements.txt
+                fi
+                python3 -m pip install pyinstaller
+
+                python3 -m PyInstaller --onefile --name MacrosPython "\${ENTRY_POINT}"
+
+                cd dist
+                tar -czf MacrosPython.app.tar.gz MacrosPython
+                mv MacrosPython.app.tar.gz ../
+                cd ..
+
+                echo "macOS artifact created: MacrosPython.app.tar.gz"
               """
             }
           }
         }
 
-        stage('macOS: Build .app') {
+        stage('macOS: Archive artifacts') {
           steps {
-            echo '--- Stage: macOS: Build .app ---'
-            sh '''
-              set -euo pipefail
-              cd macrospython
-
-              ENTRY_POINT=""
-              if [ -f "web_server.py" ]; then
-                ENTRY_POINT="web_server.py"
-              elif [ -f "main.py" ]; then
-                ENTRY_POINT="main.py"
-              elif [ -f "app.py" ]; then
-                ENTRY_POINT="app.py"
-              else
-                echo "ERROR: No se encontró entry point (web_server.py, main.py, app.py)"
-                exit 1
-              fi
-
-              echo "Building with entry point: ${ENTRY_POINT}"
-
-              python3 -m pip install --upgrade pip setuptools wheel
-              if [ -f "requirements.txt" ]; then
-                python3 -m pip install -r requirements.txt
-              fi
-              python3 -m pip install pyinstaller
-
-              python3 -m PyInstaller --onefile --name MacrosPython "${ENTRY_POINT}"
-
-              cd dist
-              tar -czf MacrosPython.app.tar.gz MacrosPython
-              mv MacrosPython.app.tar.gz ../
-              cd ..
-
-              echo "macOS artifact created: MacrosPython.app.tar.gz"
-            '''
-          }
-        }
-
-        stage('macOS: Archive') {
-          steps {
-            echo '--- Stage: macOS: Archive ---'
+            echo '--- Stage: macOS: Archive artifacts ---'
             sh '''
               set -euo pipefail
               cd macrospython
