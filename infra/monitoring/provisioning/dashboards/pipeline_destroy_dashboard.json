@@ -19,7 +19,7 @@
       "title": "Total · Último valor",
       "gridPos": { "x": 8, "y": 0, "w": 4, "h": 5 },
       "targets": [
-        { "expr": "pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"}", "legendFormat": "Total", "refId": "A" }
+        { "expr": "sum(pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"} and on(build) topk(1, max by (build) (timestamp(pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"}))))", "legendFormat": "Total", "refId": "A" }
       ],
       "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
     },
@@ -37,17 +37,29 @@
       "title": "Total · Media (rango)",
       "gridPos": { "x": 20, "y": 0, "w": 4, "h": 5 },
       "targets": [
-        { "expr": "avg_over_time(pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"}[$__range])", "legendFormat": "Total", "refId": "A" }
+        { "expr": "avg(avg_over_time(pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"}[$__range]))", "legendFormat": "Total", "refId": "A" }
       ],
       "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
     },
     {
-      "type": "timeseries",
-      "title": "Series temporales (Destroy)",
+      "type": "barchart",
+      "title": "Duración por pipeline (Destroy, stacked por stage)",
       "gridPos": { "x": 0, "y": 5, "w": 24, "h": 10 },
       "targets": [
-        { "expr": "pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=~\"(Verificar|Destroy|Cleanup).*\"}", "legendFormat": "{{stage}}", "refId": "A" }
-      ]
+        {
+          "expr": "sum by (build, stage, order) (pipeline_stage_duration_seconds{job=\"infra_destroy\",stage!=\"total\"})",
+          "legendFormat": "{{build}} - {{stage}}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "options": {
+        "orientation": "vertical",
+        "displayMode": "stacked",
+        "tooltip": { "mode": "single" },
+        "xAxis": { "show": true, "mode": "series" },
+        "yAxis": { "show": true }
+      }
     },
     {
       "type": "timeseries",

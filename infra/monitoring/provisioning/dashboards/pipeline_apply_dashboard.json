@@ -3,106 +3,266 @@
   "title": "Pipeline Infra Apply Durations",
   "uid": "pipeline-durations",
   "schemaVersion": 30,
-  "version": 11,
+  "version": 14,
   "panels": [
     {
       "type": "stat",
       "title": "Windows · Último valor",
-      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 6 },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 6
+      },
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"] },
-        "text": { "titleSize": 14, "valueSize": 24 }
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "text": {
+          "titleSize": 14,
+          "valueSize": 24
+        }
       },
       "targets": [
-        { "expr": "max by (stage, order) (pipeline_stage_duration_seconds{stage=~\"Windows:.*\"})", "legendFormat": "{{stage}}", "refId": "A" }
+        {
+          "expr": "max by (stage, order) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"Windows:.*\",stage!=\"total\"})",
+          "legendFormat": "{{stage}}",
+          "refId": "A"
+        }
       ]
     },
     {
       "type": "stat",
       "title": "Windows · Media (rango)",
-      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 6 },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 6
+      },
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"] },
-        "text": { "titleSize": 14, "valueSize": 24 }
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "text": {
+          "titleSize": 14,
+          "valueSize": 24
+        }
       },
       "targets": [
-        { "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{stage=~\"Windows:.*\"}[$__range]))", "legendFormat": "{{stage}}", "refId": "A" }
+        {
+          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"Windows:.*\",stage!=\"total\"}[$__range:]))",
+          "legendFormat": "{{stage}}",
+          "refId": "A"
+        }
       ]
     },
     {
       "type": "stat",
       "title": "macOS · Último valor",
-      "gridPos": { "x": 0, "y": 6, "w": 4, "h": 5 },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 4,
+        "h": 5
+      },
       "targets": [
-        { "expr": "max by (stage, order) (pipeline_stage_duration_seconds{stage=~\"macOS:.*\"})", "legendFormat": "{{stage}}", "refId": "A" }
+        {
+          "expr": "max by (stage, order) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"macOS:.*\",stage!=\"total\"})",
+          "legendFormat": "{{stage}}",
+          "refId": "A"
+        }
       ],
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
-    },
-    {
-      "type": "stat",
-      "title": "macOS · Media (rango)",
-      "gridPos": { "x": 12, "y": 6, "w": 4, "h": 5 },
-      "targets": [
-        { "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{stage=~\"macOS:.*\"}[$__range]))", "legendFormat": "{{stage}}", "refId": "A" }
-      ],
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
     },
     {
       "type": "stat",
       "title": "Publish · Último valor",
-      "gridPos": { "x": 4, "y": 6, "w": 4, "h": 5 },
+      "gridPos": {
+        "x": 4,
+        "y": 12,
+        "w": 4,
+        "h": 5
+      },
       "targets": [
-        { "expr": "max by (stage, order) (pipeline_stage_duration_seconds{stage=\"Publish Artifacts to Artifactory\"})", "legendFormat": "{{stage}}", "refId": "A" }
+        {
+          "expr": "max by (stage, order) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"})",
+          "legendFormat": "{{stage}}",
+          "refId": "A"
+        }
       ],
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Total · Último valor (suma)",
+      "gridPos": {
+        "x": 8,
+        "y": 12,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "expr": "sum(pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"} and on(build) topk(1, max by (build) (timestamp(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}))))",
+          "legendFormat": "Total",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "macOS · Media (rango)",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"macOS:.*\",stage!=\"total\"}[$__range:]))",
+          "legendFormat": "{{stage}}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
     },
     {
       "type": "stat",
       "title": "Publish · Media (rango)",
-      "gridPos": { "x": 16, "y": 6, "w": 4, "h": 5 },
+      "gridPos": {
+        "x": 16,
+        "y": 12,
+        "w": 4,
+        "h": 5
+      },
       "targets": [
-        { "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{stage=\"Publish Artifacts to Artifactory\"}[$__range]))", "legendFormat": "{{stage}}", "refId": "A" }
+        {
+          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}[$__range:]))",
+          "legendFormat": "{{stage}}",
+          "refId": "A"
+        }
       ],
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
     },
     {
       "type": "stat",
-      "title": "Total · Último valor",
-      "gridPos": { "x": 8, "y": 16, "w": 4, "h": 5 },
+      "title": "Total · Media (rango, suma)",
+      "gridPos": {
+        "x": 20,
+        "y": 12,
+        "w": 4,
+        "h": 5
+      },
       "targets": [
-        { "expr": "pipeline_stage_duration_seconds{stage=\"total\"}", "legendFormat": "Total", "refId": "A" }
+        {
+          "expr": "avg(sum by (build) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"}[$__range])))",
+          "legendFormat": "Total",
+          "refId": "A"
+        }
       ],
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
     },
     {
-      "type": "stat",
-      "title": "Total · Media (rango)",
-      "gridPos": { "x": 20, "y": 16, "w": 4, "h": 5 },
+      "type": "barchart",
+      "title": "Duración por pipeline (stacked por stage)",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 10
+      },
       "targets": [
-        { "expr": "avg_over_time(pipeline_stage_duration_seconds{stage=\"total\"}[$__range])", "legendFormat": "Total", "refId": "A" }
+        {
+          "expr": "sum by (build, stage, order) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"})",
+          "legendFormat": "{{build}} - {{stage}}",
+          "refId": "A",
+          "instant": true
+        }
       ],
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
-    },
-    {
-      "type": "timeseries",
-      "title": "Series temporales (Windows, macOS, Publish)",
-      "gridPos": { "x": 0, "y": 20, "w": 24, "h": 10 },
-      "targets": [
-        { "expr": "pipeline_stage_duration_seconds{stage=~\"Windows:.*\"}", "legendFormat": "{{stage}}", "refId": "A" },
-        { "expr": "pipeline_stage_duration_seconds{stage=~\"macOS:.*\"}", "legendFormat": "{{stage}}", "refId": "B" },
-        { "expr": "pipeline_stage_duration_seconds{stage=\"Publish Artifacts to Artifactory\"}", "legendFormat": "{{stage}}", "refId": "C" }
-      ]
+      "options": {
+        "orientation": "vertical",
+        "displayMode": "stacked",
+        "tooltip": {
+          "mode": "single"
+        },
+        "xAxis": {
+          "show": true,
+          "mode": "series"
+        },
+        "yAxis": {
+          "show": true
+        }
+      }
     },
     {
       "type": "timeseries",
       "title": "Duración total por build",
-      "gridPos": { "x": 0, "y": 30, "w": 24, "h": 6 },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 6
+      },
       "targets": [
-        { "expr": "pipeline_stage_duration_seconds{stage=\"total\"}", "legendFormat": "build {{build}}", "refId": "A" }
+        {
+          "expr": "pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"total\"}",
+          "legendFormat": "build {{build}}",
+          "refId": "A"
+        }
       ]
     }
   ],
-  "templating": { "list": [] },
-  "time": { "from": "now-6h", "to": "now" },
-  "annotations": { "list": [] }
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "annotations": {
+    "list": []
+  }
 }
