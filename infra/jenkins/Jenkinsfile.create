@@ -1,3 +1,67 @@
+import java.net.URLEncoder
+import groovy.transform.Field
+
+// Almacena timestamps por stage para registrar duración (persistente entre métodos)
+@Field def stageTimers = [:]
+
+String escapeLabelValue(String value) {
+  return (value ?: '')
+    .replace('\\', '\\\\')
+    .replace('"', '\\"')
+}
+
+def detectPushgatewayUrl() {
+  def candidates = []
+  if (env.PUSHGATEWAY_URL?.trim()) {
+    candidates << env.PUSHGATEWAY_URL.trim()
+  }
+  candidates.addAll(['http://pushgateway:9091', 'http://localhost:9091', 'http://host.docker.internal:9091'])
+
+  for (def candidate : candidates) {
+    def code = sh(
+      script: "curl -s -o /dev/null -w '%{http_code}' ${candidate}/-/ready 2>/dev/null || true",
+      returnStdout: true
+    ).trim()
+    if (code in ['200', '404', '405']) {
+      return candidate
+    }
+  }
+  error "No se pudo contactar con Pushgateway (${candidates.join(', ')})"
+}
+
+def pushStageDurationMetric(String stageName, String status = 'UNKNOWN', Long startedAtOverride = null) {
+  try {
+    def startedAt = startedAtOverride ?: stageTimers[stageName]
+    if (!startedAt) {
+      echo "No se encontró inicio para stage '${stageName}', métrica omitida"
+      return
+    }
+    def durationSeconds = (System.currentTimeMillis() - startedAt) / 1000.0
+    def labels = [
+      stage : stageName,
+      build : env.BUILD_NUMBER ?: '',
+      job   : env.JOB_NAME ?: '',
+      node  : env.NODE_NAME ?: '',
+      status: status ?: (currentBuild?.currentResult ?: 'UNKNOWN')
+    ]
+    def labelStr = labels.collect { k, v -> "${k}=\"${escapeLabelValue(v)}\"" }.join(',')
+    def metricLine = "pipeline_stage_duration_seconds{${labelStr}} ${String.format('%.3f', durationSeconds)}"
+    def jobPath = URLEncoder.encode(env.JOB_NAME ?: 'jenkins', 'UTF-8')
+    def buildPath = URLEncoder.encode(env.BUILD_NUMBER ?: '0', 'UTF-8')
+    // Se usa sólo para agrupar en Pushgateway y evitar sobreescrituras entre stages
+    def stageGroupPath = URLEncoder.encode(stageName ?: 'stage', 'UTF-8')
+    def pushUrl = detectPushgatewayUrl()
+    sh """
+      set -euo pipefail
+      cat <<'EOF' | curl -sSf -X PUT --data-binary @- "${pushUrl}/metrics/job/${jobPath}/stage_group/${stageGroupPath}/build/${buildPath}"
+${metricLine}
+EOF
+    """
+  } catch (err) {
+    echo "WARN: no se pudo enviar métrica de stage '${stageName}': ${err}"
+  }
+}
+
 pipeline {
   agent none
 
@@ -28,6 +92,7 @@ pipeline {
       stages {
         stage('Windows: Verificar contenedores packer/terraform') {
           steps {
+            script { stageTimers['Windows: Verificar contenedores packer/terraform'] = System.currentTimeMillis() }
             echo '--- Stage: Windows: Verificar contenedores packer/terraform ---'
             withCredentials([
               [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -40,10 +105,18 @@ pipeline {
               '''
             }
           }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('Windows: Verificar contenedores packer/terraform', currentBuild.currentResult ?: 'UNKNOWN')
+              }
+            }
+          }
         }
 
         stage('Windows: Bootstrap') {
           steps {
+            script { stageTimers['Windows: Bootstrap'] = System.currentTimeMillis() }
             echo '--- Stage: Windows: Bootstrap ---'
             withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
               script {
@@ -99,10 +172,18 @@ EOS
               }
             }
           }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('Windows: Bootstrap', currentBuild.currentResult ?: 'UNKNOWN')
+              }
+            }
+          }
         }
 
         stage('Windows: Packer Windows') {
           steps {
+            script { stageTimers['Windows: Packer Windows'] = System.currentTimeMillis() }
             echo '--- Stage: Windows: Packer Windows ---'
             withCredentials([
               [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -177,10 +258,18 @@ ami_users         = []
               }
             }
           }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('Windows: Packer Windows', currentBuild.currentResult ?: 'UNKNOWN')
+              }
+            }
+          }
         }
 
         stage('Windows: Terraform Apply') {
           steps {
+            script { stageTimers['Windows: Terraform Apply'] = System.currentTimeMillis() }
             echo '--- Stage: Windows: Terraform Apply ---'
             withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
               script {
@@ -223,6 +312,13 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
               }
             }
           }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('Windows: Terraform Apply', currentBuild.currentResult ?: 'UNKNOWN')
+              }
+            }
+          }
         }
 
     stage('Windows: Build App') {
@@ -232,6 +328,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
           }
       }
       steps {
+        script { stageTimers['Windows: Build App'] = System.currentTimeMillis() }
         echo '--- Stage: Windows: Build App ---'
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
@@ -313,11 +410,19 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
           }
         }
       }
+      post {
+        always {
+          script {
+            pushStageDurationMetric('Windows: Build App', currentBuild.currentResult ?: 'UNKNOWN')
+          }
+        }
+      }
     } 
 
         stage('Windows: Archive artifacts') {
           when { expression { sh(script: "ls ${env.WORKSPACE}/*.exe 2>/dev/null | head -1", returnStdout: true).trim() } }
           steps {
+            script { stageTimers['Windows: Archive artifacts'] = System.currentTimeMillis() }
             echo '--- Stage: Windows: Archive artifacts ---'
             script {
               def exePath = sh(script: "ls ${env.WORKSPACE}/*.exe | head -1", returnStdout: true).trim()
@@ -329,11 +434,19 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
               echo "Artefacto Windows archivado en Jenkins: ${exePath}"
             }
           }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('Windows: Archive artifacts', currentBuild.currentResult ?: 'UNKNOWN')
+              }
+            }
+          }
         }
 
         stage('Windows: Cleanup Instance') {
           when { expression { return env.WINDOWS_INSTANCE_ID?.trim() } }
           steps {
+            script { stageTimers['Windows: Cleanup Instance'] = System.currentTimeMillis() }
             echo '--- Stage: Windows: Cleanup Instance ---'
             withCredentials([
               [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
@@ -347,6 +460,13 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
                     aws ec2 terminate-instances --instance-ids '${WINDOWS_INSTANCE_ID}' --region '${AWS_REGION}'
                   "
                 '''
+              }
+            }
+          }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('Windows: Cleanup Instance', currentBuild.currentResult ?: 'UNKNOWN')
               }
             }
           }
@@ -364,6 +484,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
       stages {
         stage('macOS: Build App') {
           steps {
+            script { stageTimers['macOS: Build App'] = System.currentTimeMillis() }
             echo '--- Stage: macOS: Build .app ---'
             sshagent(credentials: ['ssh-bitbucket-key']) {
               sh """
@@ -407,10 +528,18 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
               """
             }
           }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('macOS: Build App', currentBuild.currentResult ?: 'UNKNOWN')
+              }
+            }
+          }
         }
 
         stage('macOS: Archive artifacts') {
           steps {
+            script { stageTimers['macOS: Archive artifacts'] = System.currentTimeMillis() }
             echo '--- Stage: macOS: Archive artifacts ---'
             sh '''
               set -euo pipefail
@@ -422,6 +551,13 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
             archiveArtifacts artifacts: '*.app.tar.gz', fingerprint: true, allowEmptyArchive: false
             stash name: 'mac-artifacts', includes: '*.app.tar.gz'
           }
+          post {
+            always {
+              script {
+                pushStageDurationMetric('macOS: Archive artifacts', currentBuild.currentResult ?: 'UNKNOWN')
+              }
+            }
+          }
         }
       }
     }
@@ -432,6 +568,7 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
     stage('Publish Artifacts to Artifactory') {
       agent any
       steps {
+        script { stageTimers['Publish Artifacts to Artifactory'] = System.currentTimeMillis() }
         echo '--- Stage: Publish Artifacts to Artifactory ---'
         withCredentials([usernamePassword(credentialsId: 'artifactory-admin', usernameVariable: 'ARTIFACTORY_USER', passwordVariable: 'ARTIFACTORY_PASSWORD')]) {
           script {
@@ -492,7 +629,22 @@ allowed_rdp_cidrs = ${normCidrs(env.ALLOWED_RDP_CIDRS)}
           }
         }
       }
+      post {
+        always {
+          script {
+            pushStageDurationMetric('Publish Artifacts to Artifactory', currentBuild.currentResult ?: 'UNKNOWN')
+          }
+        }
+      }
     }
   }
 
+  post {
+    always {
+      script {
+        def totalStart = (currentBuild?.startTimeInMillis ?: System.currentTimeMillis()) as Long
+        pushStageDurationMetric('total', currentBuild.currentResult ?: 'UNKNOWN', totalStart)
+      }
+    }
+  }
 }

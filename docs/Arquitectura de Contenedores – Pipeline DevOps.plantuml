@@ -1,6 +1,8 @@
 @startuml
 title Arquitectura de Contenedores – Pipeline DevOps
 
+actor Developer
+
 node "Host local\n(Docker Engine)" {
     node "Contenedor Jenkins" as jenkins {
         artifact "Jenkins\n(servicio CI/CD)" as j_art
@@ -16,6 +18,18 @@ node "Host local\n(Docker Engine)" {
 
     node "Contenedor Packer" as pk {
         artifact "Packer CLI" as pk_cli
+    }
+
+    node "Contenedor Prometheus" as prometheus {
+        artifact "Prometheus\n(scrape)" as prom_art
+    }
+
+    node "Contenedor Pushgateway" as pushgw {
+        artifact "Pushgateway\n(receive metrics)" as pgw_art
+    }
+
+    node "Contenedor Grafana" as grafana {
+        artifact "Grafana\n(dashboard)" as g_art
     }
 }
 
@@ -37,5 +51,10 @@ tf --> aws : Crear/Destruir VM Windows
 jenkins --> winvm : Ejecutar build PyInstaller vía WinRM
 jenkins .. macagent : Ejecuta stages macOS
 artifactory <- jenkins : Publicación artefactos (.exe, .app.tar.gz)
+
+jenkins --> pushgw : Push metrics (per-stage)
+pushgw --> prometheus : Scrape metrics
+prometheus --> grafana : Datasource (queries)
+grafana --> Developer : Dashboards / Alerts
 
 @enduml

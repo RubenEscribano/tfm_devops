@@ -79,6 +79,7 @@ services:
       retries: 5
       start_period: 10s
 
+  # Repository stack
   artifactory:
     image: releases-docker.jfrog.io/jfrog/artifactory-oss:7.77.6
     container_name: tfm-artifactory
@@ -118,7 +119,37 @@ services:
       retries: 60
       start_period: 300s
 
+  # Monitoring stack
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+
+  pushgateway:
+    image: prom/pushgateway:latest
+    container_name: pushgateway
+    ports:
+      - "9091:9091"
+
+  grafana:
+    image: grafana/grafana:9.0.0
+    container_name: grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/provisioning/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+
 volumes:
   jenkins_home:
   artifactory_data:
   postgres_data:
+  prometheus_data:
+  grafana_data:
