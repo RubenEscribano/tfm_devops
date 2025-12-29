@@ -4,7 +4,7 @@ import groovy.transform.Field
 // Almacena timestamps por stage para registrar duración (persistente entre métodos)
 @Field def stageTimers = [:]
 @Field def stageOrder = [
-  'Verificar contenedores packer/terraform': 1,
+  'Verificar contenedores packer y terraform': 1,
   'Destroy Terraform'                       : 2,
   'Cleanup AMIs'                            : 3,
   'Destroy Bootstrap'                       : 4,
@@ -93,9 +93,9 @@ pipeline {
   }
 
   stages {
-    stage('Verificar contenedores packer/terraform') {
+    stage('Verificar contenedores packer y terraform') {
       steps {
-        script { stageTimers['Verificar contenedores packer/terraform'] = System.currentTimeMillis() }
+        script { stageTimers['Verificar contenedores packer y terraform'] = System.currentTimeMillis() }
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
@@ -109,7 +109,7 @@ pipeline {
       post {
         always {
           script {
-            pushStageDurationMetric('Verificar contenedores packer/terraform', currentBuild.currentResult ?: 'UNKNOWN')
+            pushStageDurationMetric('Verificar contenedores packer y terraform', currentBuild.currentResult ?: 'UNKNOWN')
           }
         }
       }
