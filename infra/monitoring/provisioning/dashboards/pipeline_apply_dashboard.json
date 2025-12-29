@@ -216,10 +216,35 @@
       },
       "targets": [
         {
-          "expr": "sum by (build, stage, order) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"})",
-          "legendFormat": "{{build}} - {{stage}}",
+          "expr": "sum by (build, stage) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"} * 1000)",
+          "legendFormat": "{{stage}}",
           "refId": "A",
           "instant": true
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "valueLabel": "stage"
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "build": {
+                "aggregations": [
+                  "groupby"
+                ]
+              },
+              "Value": {
+                "aggregations": [
+                  "sum"
+                ]
+              }
+            }
+          }
         }
       ],
       "options": {
@@ -235,6 +260,10 @@
         "yAxis": {
           "show": true
         }
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
       }
     },
     {
