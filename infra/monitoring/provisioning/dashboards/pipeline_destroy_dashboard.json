@@ -47,18 +47,43 @@
       "gridPos": { "x": 0, "y": 5, "w": 24, "h": 10 },
       "targets": [
         {
-          "expr": "sum by (build, stage, order) (pipeline_stage_duration_seconds{job=\"infra_destroy\",stage!=\"total\"})",
-          "legendFormat": "{{build}} - {{stage}}",
+          "expr": "sum by (build, stage) (pipeline_stage_duration_seconds{job=\"infra_destroy\",stage!=\"total\"})",
+          "legendFormat": "{{stage}}",
           "refId": "A",
           "instant": true
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "valueLabel": "stage"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
         }
       ],
       "options": {
         "orientation": "vertical",
         "displayMode": "stacked",
+        "stacking": "normal",
         "tooltip": { "mode": "single" },
         "xAxis": { "show": true, "mode": "series" },
         "yAxis": { "show": true }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
       }
     },
     {

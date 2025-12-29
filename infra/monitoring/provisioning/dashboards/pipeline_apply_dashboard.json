@@ -216,40 +216,24 @@
       },
       "targets": [
         {
-          "expr": "sum by (build, stage) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"} * 1000)",
+          "expr": "sum by (build, stage) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"})",
           "legendFormat": "{{stage}}",
           "refId": "A",
           "instant": true
         }
       ],
-      "transformations": [
-        {
-          "id": "labelsToFields",
-          "options": {
-            "valueLabel": "stage"
-          }
-        },
-        {
-          "id": "groupBy",
-          "options": {
-            "fields": {
-              "build": {
-                "aggregations": [
-                  "groupby"
-                ]
-              },
-              "Value": {
-                "aggregations": [
-                  "sum"
-                ]
-              }
-            }
-          }
-        }
-      ],
+  "transformations": [
+    {
+      "id": "labelsToFields",
+      "options": {
+        "valueLabel": "stage"
+      }
+    }
+  ],
       "options": {
         "orientation": "vertical",
         "displayMode": "stacked",
+        "stacking": "normal",
         "tooltip": {
           "mode": "single"
         },
@@ -262,7 +246,15 @@
         }
       },
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
         "overrides": []
       }
     },
