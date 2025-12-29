@@ -207,7 +207,7 @@
     },
     {
       "type": "barchart",
-      "title": "Duración por pipeline (stacked por stage)",
+      "title": "Duración total por build",
       "gridPos": {
         "x": 0,
         "y": 17,
@@ -222,14 +222,14 @@
           "instant": true
         }
       ],
-  "transformations": [
-    {
-      "id": "labelsToFields",
-      "options": {
-        "valueLabel": "stage"
-      }
-    }
-  ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "valueLabel": "stage"
+          }
+        }
+      ],
       "options": {
         "orientation": "vertical",
         "displayMode": "stacked",
@@ -257,23 +257,6 @@
         },
         "overrides": []
       }
-    },
-    {
-      "type": "timeseries",
-      "title": "Duración total por build",
-      "gridPos": {
-        "x": 0,
-        "y": 27,
-        "w": 24,
-        "h": 6
-      },
-      "targets": [
-        {
-          "expr": "pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"total\"}",
-          "legendFormat": "build {{build}}",
-          "refId": "A"
-        }
-      ]
     }
   ],
   "templating": {
