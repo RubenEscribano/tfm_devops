@@ -207,7 +207,7 @@
     },
     {
       "type": "barchart",
-      "title": "Duración total por build",
+      "title": "Duración total por build (escala logarítmica)",
       "gridPos": {
         "x": 0,
         "y": 17,
@@ -252,6 +252,10 @@
             "stacking": {
               "mode": "normal",
               "group": "A"
+            },
+            "scaleDistribution": {
+              "type": "log",
+              "log": 10
             }
           }
         },
