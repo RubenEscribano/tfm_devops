@@ -1,3 +1,81 @@
+import java.net.URLEncoder
+import groovy.transform.Field
+
+// Almacena timestamps por stage para registrar duración (persistente entre métodos)
+@Field def stageTimers = [:]
+@Field def stageOrder = [
+  'Verificar contenedores packer/terraform': 1,
+  'Destroy Terraform'                       : 2,
+  'Cleanup AMIs'                            : 3,
+  'Destroy Bootstrap'                       : 4,
+  'total'                                   : 99
+]
+
+String escapeLabelValue(String value) {
+  return (value ?: '')
+    .replace('\\', '\\\\')
+    .replace('"', '\\"')
+}
+
+def detectPushgatewayUrl() {
+  def candidates = []
+  if (env.PUSHGATEWAY_URL?.trim()) {
+    candidates << env.PUSHGATEWAY_URL.trim()
+  }
+  candidates.addAll(['http://pushgateway:9091', 'http://localhost:9091', 'http://host.docker.internal:9091'])
+
+  for (def candidate : candidates) {
+    def code = sh(
+      script: "curl -s -o /dev/null -w '%{http_code}' ${candidate}/-/ready 2>/dev/null || true",
+      returnStdout: true
+    ).trim()
+    if (code in ['200', '404', '405']) {
+      return candidate
+    }
+  }
+  error "No se pudo contactar con Pushgateway (${candidates.join(', ')})"
+}
+
+def pushStageDurationMetric(String stageName, String status = 'UNKNOWN', Long startedAtOverride = null) {
+  try {
+    def startedAt = startedAtOverride ?: stageTimers[stageName]
+    if (!startedAt) {
+      echo "No se encontró inicio para stage '${stageName}', métrica omitida"
+      return
+    }
+    def durationSeconds = (System.currentTimeMillis() - startedAt) / 1000.0
+    def labels = [
+      stage : stageName,
+      order : (stageOrder[stageName] ?: 999).toString(),
+      build : env.BUILD_NUMBER ?: '',
+      job   : env.JOB_NAME ?: '',
+      node  : env.NODE_NAME ?: '',
+      status: status ?: (currentBuild?.currentResult ?: 'UNKNOWN')
+    ]
+    def labelStr = labels.collect { k, v -> "${k}=\"${escapeLabelValue(v)}\"" }.join(',')
+    def metricLine = "pipeline_stage_duration_seconds{${labelStr}} ${String.format('%.3f', durationSeconds)}"
+    def encodePath = { val ->
+      // URLEncoder usa '+' para espacios y deja '/' sin codificar; Pushgateway espera %20 y %2F en path
+      URLEncoder.encode(val ?: '', 'UTF-8')
+        .replace('+', '%20')
+        .replace('/', '%2F')
+    }
+    def jobPath = encodePath(env.JOB_NAME ?: 'jenkins')
+    def buildPath = encodePath(env.BUILD_NUMBER ?: '0')
+    // Se usa sólo para agrupar en Pushgateway y evitar sobreescrituras entre stages
+    def stageGroupPath = encodePath(stageName ?: 'stage')
+    def pushUrl = detectPushgatewayUrl()
+    sh """
+      set -euo pipefail
+      cat <<'EOF' | curl -sSf -X PUT --data-binary @- "${pushUrl}/metrics/job/${jobPath}/stage_group/${stageGroupPath}/build/${buildPath}"
+${metricLine}
+EOF
+    """
+  } catch (err) {
+    echo "WARN: no se pudo enviar métrica de stage '${stageName}': ${err}"
+  }
+}
+
 pipeline {
   agent any
   options {
@@ -17,6 +95,7 @@ pipeline {
   stages {
     stage('Verificar contenedores packer/terraform') {
       steps {
+        script { stageTimers['Verificar contenedores packer/terraform'] = System.currentTimeMillis() }
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
@@ -27,10 +106,18 @@ pipeline {
           '''
         }
       }
+      post {
+        always {
+          script {
+            pushStageDurationMetric('Verificar contenedores packer/terraform', currentBuild.currentResult ?: 'UNKNOWN')
+          }
+        }
+      }
     }
 
     stage('Destroy Terraform') {
       steps {
+        script { stageTimers['Destroy Terraform'] = System.currentTimeMillis() }
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
@@ -54,10 +141,18 @@ docker compose -f "$COMPOSE_FILE" exec \
 ''')
         }
       }
+      post {
+        always {
+          script {
+            pushStageDurationMetric('Destroy Terraform', currentBuild.currentResult ?: 'UNKNOWN')
+          }
+        }
+      }
     }
 
     stage('Cleanup AMIs') {
       steps {
+        script { stageTimers['Cleanup AMIs'] = System.currentTimeMillis() }
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
@@ -73,10 +168,18 @@ docker compose -f "$COMPOSE_FILE" exec \
 ''')
         }
       }
+      post {
+        always {
+          script {
+            pushStageDurationMetric('Cleanup AMIs', currentBuild.currentResult ?: 'UNKNOWN')
+          }
+        }
+      }
     }
 
     stage('Destroy Bootstrap') {
       steps {
+        script { stageTimers['Destroy Bootstrap'] = System.currentTimeMillis() }
         withCredentials([
           [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
         ]) {
@@ -98,6 +201,22 @@ docker compose -f "$COMPOSE_FILE" exec \
   terraform sh /workspace/infra/jenkins/scripts/destroy_bootstrap.sh
 ''')
         }
+      }
+      post {
+        always {
+          script {
+            pushStageDurationMetric('Destroy Bootstrap', currentBuild.currentResult ?: 'UNKNOWN')
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      script {
+        def totalStart = (currentBuild?.startTimeInMillis ?: System.currentTimeMillis()) as Long
+        pushStageDurationMetric('total', currentBuild.currentResult ?: 'UNKNOWN', totalStart)
       }
     }
   }

@@ -1,0 +1,64 @@
+{
+  "id": null,
+  "title": "Pipeline Infra Destroy Durations",
+  "uid": "pipeline-destroy-durations",
+  "schemaVersion": 30,
+  "version": 8,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Destroy · Último valor",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 5 },
+      "targets": [
+        { "expr": "max by (stage, order) (pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=~\"(Verificar|Destroy|Cleanup).*\"})", "legendFormat": "{{stage}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "Total · Último valor",
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"}", "legendFormat": "Total", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "Destroy · Media (rango)",
+      "gridPos": { "x": 12, "y": 0, "w": 8, "h": 5 },
+      "targets": [
+        { "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=~\"(Verificar|Destroy|Cleanup).*\"}[$__range]))", "legendFormat": "{{stage}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "Total · Media (rango)",
+      "gridPos": { "x": 20, "y": 0, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "avg_over_time(pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"}[$__range])", "legendFormat": "Total", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Series temporales (Destroy)",
+      "gridPos": { "x": 0, "y": 5, "w": 24, "h": 10 },
+      "targets": [
+        { "expr": "pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=~\"(Verificar|Destroy|Cleanup).*\"}", "legendFormat": "{{stage}}", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Duración total por build",
+      "gridPos": { "x": 0, "y": 15, "w": 24, "h": 6 },
+      "targets": [
+        { "expr": "pipeline_stage_duration_seconds{job=\"infra_destroy\",stage=\"total\"}", "legendFormat": "build {{build}}", "refId": "A" }
+      ]
+    }
+  ],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "annotations": { "list": [] }
+}

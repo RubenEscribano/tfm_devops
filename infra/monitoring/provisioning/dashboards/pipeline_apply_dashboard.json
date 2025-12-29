@@ -1,0 +1,108 @@
+{
+  "id": null,
+  "title": "Pipeline Infra Apply Durations",
+  "uid": "pipeline-durations",
+  "schemaVersion": 30,
+  "version": 11,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Windows · Último valor",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 6 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "text": { "titleSize": 14, "valueSize": 24 }
+      },
+      "targets": [
+        { "expr": "max by (stage, order) (pipeline_stage_duration_seconds{stage=~\"Windows:.*\"})", "legendFormat": "{{stage}}", "refId": "A" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Windows · Media (rango)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 6 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "text": { "titleSize": 14, "valueSize": 24 }
+      },
+      "targets": [
+        { "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{stage=~\"Windows:.*\"}[$__range]))", "legendFormat": "{{stage}}", "refId": "A" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "macOS · Último valor",
+      "gridPos": { "x": 0, "y": 6, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "max by (stage, order) (pipeline_stage_duration_seconds{stage=~\"macOS:.*\"})", "legendFormat": "{{stage}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "macOS · Media (rango)",
+      "gridPos": { "x": 12, "y": 6, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{stage=~\"macOS:.*\"}[$__range]))", "legendFormat": "{{stage}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "Publish · Último valor",
+      "gridPos": { "x": 4, "y": 6, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "max by (stage, order) (pipeline_stage_duration_seconds{stage=\"Publish Artifacts to Artifactory\"})", "legendFormat": "{{stage}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "Publish · Media (rango)",
+      "gridPos": { "x": 16, "y": 6, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{stage=\"Publish Artifacts to Artifactory\"}[$__range]))", "legendFormat": "{{stage}}", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "Total · Último valor",
+      "gridPos": { "x": 8, "y": 16, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "pipeline_stage_duration_seconds{stage=\"total\"}", "legendFormat": "Total", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "stat",
+      "title": "Total · Media (rango)",
+      "gridPos": { "x": 20, "y": 16, "w": 4, "h": 5 },
+      "targets": [
+        { "expr": "avg_over_time(pipeline_stage_duration_seconds{stage=\"total\"}[$__range])", "legendFormat": "Total", "refId": "A" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Series temporales (Windows, macOS, Publish)",
+      "gridPos": { "x": 0, "y": 20, "w": 24, "h": 10 },
+      "targets": [
+        { "expr": "pipeline_stage_duration_seconds{stage=~\"Windows:.*\"}", "legendFormat": "{{stage}}", "refId": "A" },
+        { "expr": "pipeline_stage_duration_seconds{stage=~\"macOS:.*\"}", "legendFormat": "{{stage}}", "refId": "B" },
+        { "expr": "pipeline_stage_duration_seconds{stage=\"Publish Artifacts to Artifactory\"}", "legendFormat": "{{stage}}", "refId": "C" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Duración total por build",
+      "gridPos": { "x": 0, "y": 30, "w": 24, "h": 6 },
+      "targets": [
+        { "expr": "pipeline_stage_duration_seconds{stage=\"total\"}", "legendFormat": "build {{build}}", "refId": "A" }
+      ]
+    }
+  ],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "annotations": { "list": [] }
+}

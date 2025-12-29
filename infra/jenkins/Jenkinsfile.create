@@ -3,6 +3,19 @@ import groovy.transform.Field
 
 // Almacena timestamps por stage para registrar duración (persistente entre métodos)
 @Field def stageTimers = [:]
+@Field def stageOrder = [
+  'Windows: Verificar contenedores packer y terraform': 1,
+  'Windows: Bootstrap'                              : 2,
+  'Windows: Packer Windows'                         : 3,
+  'Windows: Terraform Apply'                        : 4,
+  'Windows: Build App'                              : 5,
+  'Windows: Archive artifacts'                      : 6,
+  'Windows: Cleanup Instance'                       : 7,
+  'macOS: Build App'                                : 8,
+  'macOS: Archive artifacts'                        : 9,
+  'Publish Artifacts to Artifactory'                : 10,
+  'total'                                           : 99
+]
 
 String escapeLabelValue(String value) {
   return (value ?: '')
@@ -39,6 +52,7 @@ def pushStageDurationMetric(String stageName, String status = 'UNKNOWN', Long st
     def durationSeconds = (System.currentTimeMillis() - startedAt) / 1000.0
     def labels = [
       stage : stageName,
+      order : (stageOrder[stageName] ?: 999).toString(),
       build : env.BUILD_NUMBER ?: '',
       job   : env.JOB_NAME ?: '',
       node  : env.NODE_NAME ?: '',
@@ -46,10 +60,16 @@ def pushStageDurationMetric(String stageName, String status = 'UNKNOWN', Long st
     ]
     def labelStr = labels.collect { k, v -> "${k}=\"${escapeLabelValue(v)}\"" }.join(',')
     def metricLine = "pipeline_stage_duration_seconds{${labelStr}} ${String.format('%.3f', durationSeconds)}"
-    def jobPath = URLEncoder.encode(env.JOB_NAME ?: 'jenkins', 'UTF-8')
-    def buildPath = URLEncoder.encode(env.BUILD_NUMBER ?: '0', 'UTF-8')
+    def encodePath = { val ->
+      // URLEncoder usa '+' para espacios y deja '/' sin codificar; Pushgateway espera %20 y %2F en path
+      URLEncoder.encode(val ?: '', 'UTF-8')
+        .replace('+', '%20')
+        .replace('/', '%2F')
+    }
+    def jobPath = encodePath(env.JOB_NAME ?: 'jenkins')
+    def buildPath = encodePath(env.BUILD_NUMBER ?: '0')
     // Se usa sólo para agrupar en Pushgateway y evitar sobreescrituras entre stages
-    def stageGroupPath = URLEncoder.encode(stageName ?: 'stage', 'UTF-8')
+    def stageGroupPath = encodePath(stageName ?: 'stage')
     def pushUrl = detectPushgatewayUrl()
     sh """
       set -euo pipefail
@@ -90,10 +110,10 @@ pipeline {
       agent any
 
       stages {
-        stage('Windows: Verificar contenedores packer/terraform') {
+        stage('Windows: Verificar contenedores packer y terraform') {
           steps {
-            script { stageTimers['Windows: Verificar contenedores packer/terraform'] = System.currentTimeMillis() }
-            echo '--- Stage: Windows: Verificar contenedores packer/terraform ---'
+            script { stageTimers['Windows: Verificar contenedores packer y terraform'] = System.currentTimeMillis() }
+            echo '--- Stage: Windows: Verificar contenedores packer y terraform ---'
             withCredentials([
               [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials'],
               string(credentialsId: 'winrm-password', variable: 'WINRM_PASSWORD')
@@ -108,7 +128,7 @@ pipeline {
           post {
             always {
               script {
-                pushStageDurationMetric('Windows: Verificar contenedores packer/terraform', currentBuild.currentResult ?: 'UNKNOWN')
+                pushStageDurationMetric('Windows: Verificar contenedores packer y terraform', currentBuild.currentResult ?: 'UNKNOWN')
               }
             }
           }
