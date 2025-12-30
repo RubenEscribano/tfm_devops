@@ -1,0 +1,44 @@
+@startuml
+title Pipeline CI/CD Multiplataforma – Secuencia de destroy
+
+actor Developer
+participant Jenkins
+participant Terraform
+participant AWS
+participant Prometheus
+participant Grafana
+
+Developer -> Jenkins: Disparar pipeline infra_destroy (manual/cron)
+Jenkins -> Jenkins: Registrar inicio del pipeline
+
+== Preparación ==
+Jenkins -> Jenkins: Verificar contenedores packer/terraform
+Jenkins -> Prometheus: Push métricas stage "Verificar contenedores packer/terraform"
+
+== Destroy Terraform ==
+Jenkins -> Terraform: Ejecutar destroy_terraform.sh\n(terraform destroy recursos Windows)
+Terraform -> AWS: Eliminar instancias, SG, EIP, etc.
+AWS --> Terraform: Recursos destruidos
+Terraform --> Jenkins: Resultado destroy
+Jenkins -> Prometheus: Push métricas stage "Destroy Terraform"
+
+== Cleanup AMIs ==
+Jenkins -> Terraform: Ejecutar cleanup_amis.sh\n(deregister AMIs + snapshots)
+Terraform -> AWS: Deregistrar AMIs / borrar snapshots
+AWS --> Terraform: AMIs limpiadas
+Terraform --> Jenkins: Resultado limpieza
+Jenkins -> Prometheus: Push métricas stage "Cleanup AMIs"
+
+== Destroy Bootstrap ==
+Jenkins -> Terraform: Ejecutar destroy_bootstrap.sh\n(bootstrap VPC + subnet + SG)
+Terraform -> AWS: Destruir VPC/subnet/SG bootstrap
+AWS --> Terraform: Bootstrap eliminado
+Terraform --> Jenkins: Resultado destroy bootstrap
+Jenkins -> Prometheus: Push métricas stage "Destroy Bootstrap"
+
+== Final ==
+Jenkins --> Developer: Pipeline destroy completado
+Jenkins -> Prometheus: Push métricas stage "total"
+Grafana -> Prometheus: Consultas paneles (PromQL)
+
+@enduml
