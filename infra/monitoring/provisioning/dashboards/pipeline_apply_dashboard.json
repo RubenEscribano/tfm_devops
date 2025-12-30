@@ -55,7 +55,7 @@
       },
       "targets": [
         {
-          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"Windows:.*\",stage!=\"total\"}[$__range:]))",
+          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"Windows:.*\",stage!=\"total\"}[$__range]))",
           "legendFormat": "{{stage}}",
           "refId": "A"
         }
@@ -144,7 +144,7 @@
       },
       "targets": [
         {
-          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"macOS:.*\",stage!=\"total\"}[$__range:]))",
+          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"macOS:.*\",stage!=\"total\"}[$__range]))",
           "legendFormat": "{{stage}}",
           "refId": "A"
         }
@@ -168,7 +168,7 @@
       },
       "targets": [
         {
-          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}[$__range:]))",
+          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}[$__range]))",
           "legendFormat": "{{stage}}",
           "refId": "A"
         }
