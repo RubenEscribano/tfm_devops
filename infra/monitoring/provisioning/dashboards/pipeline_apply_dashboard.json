@@ -55,7 +55,7 @@
       },
       "targets": [
         {
-          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"Windows:.*\",stage!=\"total\"}[$__range]))",
+          "expr": "avg by (stage, order) ( (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"Windows:.*\",stage!=\"total\"}[$__range])) and on(build) sum by (build) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}) )",
           "legendFormat": "{{stage}}",
           "refId": "A"
         }
@@ -144,7 +144,7 @@
       },
       "targets": [
         {
-          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"macOS:.*\",stage!=\"total\"}[$__range]))",
+          "expr": "avg by (stage, order) ( (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=~\"macOS:.*\",stage!=\"total\"}[$__range])) and on(build) sum by (build) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}) )",
           "legendFormat": "{{stage}}",
           "refId": "A"
         }
@@ -168,7 +168,7 @@
       },
       "targets": [
         {
-          "expr": "avg by (stage, order) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}[$__range]))",
+          "expr": "avg by (stage, order) ( (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}[$__range])) and on(build) sum by (build) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}) )",
           "legendFormat": "{{stage}}",
           "refId": "A"
         }
@@ -192,7 +192,7 @@
       },
       "targets": [
         {
-          "expr": "avg(sum by (build) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"}[$__range])))",
+          "expr": "avg( (sum by (build) (avg_over_time(pipeline_stage_duration_seconds{job=\"infra_apply\",stage!=\"total\"}[$__range]))) and on(build) sum by (build) (pipeline_stage_duration_seconds{job=\"infra_apply\",stage=\"Publish Artifacts to Artifactory\"}) )",
           "legendFormat": "Total",
           "refId": "A"
         }
