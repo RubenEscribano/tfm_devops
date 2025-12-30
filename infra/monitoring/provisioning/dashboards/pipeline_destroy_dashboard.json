@@ -55,7 +55,7 @@
     },
     {
       "type": "stat",
-      "title": "Destroy · Media (rango)",
+      "title": "Destroy · Media",
       "gridPos": {
         "x": 12,
         "y": 0,

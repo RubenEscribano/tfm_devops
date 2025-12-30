@@ -35,7 +35,7 @@
     },
     {
       "type": "stat",
-      "title": "Windows · Media (rango)",
+      "title": "Windows · Media",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -135,7 +135,7 @@
     },
     {
       "type": "stat",
-      "title": "macOS · Media (rango)",
+      "title": "macOS · Media",
       "gridPos": {
         "x": 12,
         "y": 12,
@@ -159,7 +159,7 @@
     },
     {
       "type": "stat",
-      "title": "Publish · Media (rango)",
+      "title": "Publish · Media",
       "gridPos": {
         "x": 16,
         "y": 12,
