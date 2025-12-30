@@ -111,7 +111,7 @@
     },
     {
       "type": "stat",
-      "title": "Total · Último valor (suma)",
+      "title": "Total · Último valor",
       "gridPos": {
         "x": 8,
         "y": 12,
@@ -183,7 +183,7 @@
     },
     {
       "type": "stat",
-      "title": "Total · Media (rango, suma)",
+      "title": "Total · Media",
       "gridPos": {
         "x": 20,
         "y": 12,

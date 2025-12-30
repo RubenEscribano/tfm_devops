@@ -79,7 +79,7 @@
     },
     {
       "type": "stat",
-      "title": "Total · Media (rango)",
+      "title": "Total · Media",
       "gridPos": {
         "x": 20,
         "y": 0,
