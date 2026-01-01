@@ -63,4 +63,5 @@ infra/terraform/windows_public_ip.txt
 
 
 # Local env
+**/.env
 infra/.env
