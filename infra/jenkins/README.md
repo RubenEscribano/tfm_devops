@@ -46,6 +46,16 @@ Crear la credencial `artifactory-admin` (Username with password) con el usuario 
      - Port: `22` (SSH)
      - Host Key Verification Strategy: Non-verifying (desarrollo local)
 
+   - Preparar known_hosts en el contenedor Jenkins:
+     ```bash
+     docker compose exec jenkins sh -c '
+       mkdir -p /var/jenkins_home/.ssh && chmod 700 /var/jenkins_home/.ssh
+       touch /var/jenkins_home/.ssh/known_hosts && chmod 600 /var/jenkins_home/.ssh/known_hosts
+       ssh-keyscan -p 22 <IP-del-agente> >> /var/jenkins_home/.ssh/known_hosts
+     '
+     ```
+     Sustituye `<IP-del-agente>` por la IP/host del nodo macOS.
+
 
 ## Copiar scriptApproval.xml desde el contenedor
 
@@ -131,5 +141,4 @@ chmod 600 ~/.ssh/authorized_keys
 6. **Verificar conexión**
    - Espera a que Jenkins intente conectar
    - En la UI del agente, verifica "Agent successfully connected and online"; si falla por "Connection refused", revisa que SSH esté activo, el host sea accesible desde el contenedor y el firewall permita SSH.
-
 

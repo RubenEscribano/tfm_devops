@@ -55,7 +55,7 @@
     },
     {
       "type": "stat",
-      "title": "Destroy · Media (rango)",
+      "title": "Destroy · Media",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -79,7 +79,7 @@
     },
     {
       "type": "stat",
-      "title": "Total · Media (rango)",
+      "title": "Total · Media",
       "gridPos": {
         "x": 20,
         "y": 0,
@@ -154,6 +154,64 @@
               "group": "A"
             }
           }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "table",
+      "title": "Duraciones por build (tabla)",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (build, stage) (last_over_time(pipeline_stage_duration_seconds{job=\"infra_destroy\",stage!=\"total\"}[$__range]))",
+          "legendFormat": "{{stage}}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "valueLabel": "stage"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "build": 0
+            },
+            "renameByName": {}
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "build",
+            "desc": false
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": ""
         },
         "overrides": []
       }
