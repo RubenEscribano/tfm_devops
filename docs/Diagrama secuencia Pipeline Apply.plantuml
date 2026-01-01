@@ -24,7 +24,7 @@ AWS --> Terraform: Recursos bootstrap creados
 Terraform --> Jenkins: Outputs VPC/subnet/SG/key
 Jenkins -> Prometheus: Push métricas stage "Windows: Bootstrap"
 
-Jenkins -> Packer: Reutilizar AMI existente? (leer windows_ami_id.txt / AMI más reciente)
+Jenkins -> Packer: Reutilizar AMI existente?
 Packer -> AWS: (si no hay AMI válida) Crear VM temporal y construir AMI
 AWS --> Packer: AMI Windows disponible
 Packer --> Jenkins: WINDOWS_AMI_ID
@@ -39,7 +39,7 @@ Jenkins -> Prometheus: Push métricas stage "Windows: Terraform Apply"
 Jenkins -> Windows_VM: Ejecutar script vía WinRM
 Windows_VM -> Windows_VM: Clone Repo (SSH Bitbucket)
 Windows_VM -> Windows_VM: Build .exe (PyInstaller)
-Windows_VM --> Jenkins: Artefacto .exe (base64) + logs
+Windows_VM --> Jenkins: Artefacto .exe  + logs
 Jenkins -> Jenkins: Archivar/stash artefacto Windows
 Jenkins -> Prometheus: Push métricas stage "Windows: Build App"
 Jenkins -> Prometheus: Push métricas stage "Windows: Archive artifacts"
