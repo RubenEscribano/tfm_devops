@@ -1,0 +1,119 @@
+@startuml
+title Diagrama de red – Arquitectura híbrida (Local + Cloud) con puertos
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+'==========================
+' Zona local (on-prem)
+'==========================
+node "Red Local (LAN)" as lan {
+  node "Host Local (Docker Engine)" as local {
+
+    [Jenkins] as jenkins
+    note right of jenkins
+      Publicación: 8080/tcp
+      Agentes: 50000/tcp
+      (mapeo ${JENKINS_HTTP_PORT:-8080}:8080
+       y ${JENKINS_AGENT_PORT:-50000}:50000)
+    end note
+
+    [Artifactory OSS] as arti
+    note right of arti
+      UI/Repo: 8081/tcp
+      Router/API: 8082/tcp
+      (mapeo 8081:8081 y 8082:8082)
+    end note
+
+    [PostgreSQL (Artifactory DB)] as pg
+    note right of pg
+      Interno: 5432/tcp
+    end note
+
+    [Prometheus] as prom
+    note right of prom
+      UI/API: 9090/tcp (mapeo 9090:9090)
+    end note
+
+
+    [Grafana] as graf
+    note right of graf
+      UI: 3000/tcp (mapeo 3000:3000)
+    end note
+
+    [Terraform CLI (container)] as tf
+    [Packer CLI (container)] as pk
+
+    artifact "Volúmenes persistentes\n(jenkins_home, artifactory_data, postgres_data,\nprometheus_data, grafana_data)" as volumes
+
+    jenkins -- volumes
+    arti -- volumes
+    pg -- volumes
+    prom -- volumes
+    graf -- volumes
+  }
+}
+
+'==========================
+' Internet / enlaces
+'==========================
+cloud "Internet" as internet
+
+'==========================
+' Proveedor Cloud (AWS/Azure/GCP)
+'==========================
+cloud "Proveedor Cloud" as cloudprov {
+  node "VPC / Red Virtual" as vpc {
+
+    node "Subred de compilación (privada)" as privsubnet {
+      node "Windows VM (efímera)" as winvm
+      node "macOS VM (efímera)" as macvm
+    }
+
+    node "Servicios / APIs del proveedor\n(para IaC)" as cloudapi
+  }
+}
+
+actor "Usuario/Operador" as user
+
+'==========================
+' Accesos a UIs locales
+'==========================
+user --> jenkins : HTTP 8080/tcp
+user --> arti : HTTP 8081/tcp y 8082/tcp
+user --> graf : HTTP 3000/tcp
+user --> prom : HTTP 9090/tcp
+
+'==========================
+' Orquestación / IaC desde local hacia cloud
+'==========================
+jenkins --> tf : ejecución local (container)
+jenkins --> pk : ejecución local (container)
+
+tf --> cloudapi : HTTPS 443/tcp (API proveedor)
+pk --> cloudapi : HTTPS 443/tcp (API proveedor)
+
+'==========================
+' Acceso a instancias efímeras
+'==========================
+jenkins --> winvm : WinRM 5985/5986
+jenkins --> macvm : SSH 22/tcp
+
+winvm --> jenkins : entrega artefactos/logs (WinRM)
+macvm --> jenkins : entrega artefactos/logs (SCP/SSH)
+
+jenkins --> arti : Publicación binarios (8081/8082)
+
+'==========================
+' Monitorización local
+'==========================
+graf --> prom : consultas (9090/tcp)
+
+
+'==========================
+' Conexión LAN <-> Internet <-> Cloud (implícita)
+'==========================
+lan --> internet
+internet --> cloudprov
+
+@enduml
